@@ -960,36 +960,37 @@ function atalanteExterior(ctx, E) {
 
   // ================================================================ quille ventrale
   aoId = 'keel';
-  const keelSt = [
-    { x: CX, z: -53, y: -2.3, w: 2.4, tw: 3.0, h: 0.4, hb: 0.6, c: 0.2, r: 0.1, steps: 4 },
-    { x: CX, z: -47, y: -3.0, w: 7.6, tw: 8.6, h: 0.8, hb: 1.5, c: 0.6, r: 0.2, steps: 1 },
-    { x: CX, z: 44, y: -3.0, w: 7.6, tw: 8.6, h: 0.8, hb: 1.5, c: 0.6, r: 0.2, steps: 4 },
-    { x: CX, z: 52, y: -2.4, w: 4.0, tw: 5.0, h: 0.5, hb: 0.6, c: 0.3, r: 0.12 },
-  ];
-  const keel = skinHull(keelSt, { radial: 40, cap0: true, cap1: true });
-  add(keel.geometry, K.hullDark); add(keel.cap0, K.hullDark); add(keel.cap1, K.hullDark);
-  for (const z of [-40, -22, -4, 14, 32]) add(keel.band({ z, width: 0.4, depth: 0.1, segS: 60 }), K.service);
-  for (const [z0, z1] of [[-36, -26], [-18, -8], [18, 28]]) add(keel.raised({ z0, z1, angle: -PI / 2, height: 5.6, depth: 0.06, segZ: 2, segS: 3 }), K.service);   // trappes de soute ventrale
+  // quille en deux massifs (avant / arrière) reliés par une poutre-caisson ouverte sous la taille (z -12..22)
+  const KS = (z, k, steps) => ({ x: CX, z, y: -3.0 + 0.6 * (1 - k), w: 1.8 + 5.8 * k, tw: 2.4 + 6.2 * k, h: 0.4 + 0.4 * k, hb: 0.4 + 1.1 * k, c: 0.2 + 0.4 * k, r: 0.1 + 0.1 * k, steps });
+  for (const keelSt of [[KS(-53, 0.1, 4), KS(-47, 1, 1), KS(-17, 1, 4), KS(-12, 0.35)], [KS(22, 0.35, 4), KS(27, 1, 1), KS(44, 1, 4), KS(52, 0.3)]]) {
+    const keel = skinHull(keelSt, { radial: 40, cap0: true, cap1: true });
+    add(keel.geometry, K.hullDark); add(keel.cap0, K.hullDark); add(keel.cap1, K.hullDark);
+    for (const z of [-40, -29, -20, 30, 38]) if (z > keelSt[1].z && z < keelSt[2].z) add(keel.band({ z, width: 0.4, depth: 0.1, segS: 60 }), K.service);
+    for (const [z0, z1] of [[-37.5, -31], [-27.5, -21], [31.5, 41.5]]) if (z0 > keelSt[1].z && z1 < keelSt[2].z) add(keel.raised({ z0, z1, angle: -PI / 2, height: 5.6, depth: 0.06, segZ: 2, segS: 3 }), K.service);   // trappes de soute ventrale
+  }
+  // poutre-caisson ventrale : quatre membrures, montants et diagonales en N sur les trois faces visibles,
+  // conduite d'ergols au cœur (on voit le ciel à travers : la taille se lit « évidée »)
+  {
+    const zA = -12.6, zB = 22.6, n = 12, dz = (zB - zA) / n;
+    for (const sx of [-1, 1]) for (const y of [-2.75, -4.35]) add(bevelBox(0.34, 0.34, zB - zA, 0.05), K.mech, [CX + sx * 3.0, y, (zA + zB) / 2]);
+    for (let i = 0; i <= n; i++) {
+      const z = zA + i * dz;
+      for (const sx of [-1, 1]) add(bevelBox(0.26, 1.6, 0.26, 0.04), K.service, [CX + sx * 3.0, -3.55, z]);
+      add(bevelBox(6.0, 0.26, 0.26, 0.04), K.service, [CX, -4.35, z]);
+      if (i === n) break;
+      const z1 = z + dz, f = i % 2 ? 1 : -1;
+      for (const sx of [-1, 1]) add(rodBetween(V(CX + sx * 3.0, f > 0 ? -2.8 : -4.3, z), V(CX + sx * 3.0, f > 0 ? -4.3 : -2.8, z1), 0.08, 6), K.mech);
+      add(rodBetween(V(CX - 2.9 * f, -4.35, z), V(CX + 2.9 * f, -4.35, z1), 0.08, 6), K.mech);
+    }
+    add(rodBetween(V(CX, -3.3, zA - 0.5), V(CX, -3.3, zB + 0.5), 0.36, 12), K.bare);
+    for (let z = zA + dz; z < zB - 1; z += dz * 2) add(new THREE.TorusGeometry(0.42, 0.07, 6, 14), K.mech, [CX, -3.3, z]);
+  }
 
   // ================================================================ blindage, nervures, liston, panneaux
-  aoId = 'spn';
-  // bulbes blindés (sponsons) du bas des flancs : peau ouverte côté coque, plaques de blindage en relief ;
-  // interrompus à bâbord au droit du tube d'abordage
-  const SPN = (s, z, k) => ({ x: CX + s * 16.4, z, y: 0.9, w: 2.0 * k + 0.05, tw: 2.8 * k + 0.05, h: 2.7 * (0.35 + 0.65 * k), hb: 2.9 * (0.35 + 0.65 * k), c: 0.9 * k + 0.05, r: 0.25 });
+  aoId = 'hull';
+  // (les anciens bulbes de flanc, de section constante sur 100 m, sont remplacés par les modules de mission
+  // des épaules, les réservoirs de la section moteur et les poutres latérales de la taille : voir plus bas)
   for (const s of [-1, 1]) {
-    for (const zz of s > 0 ? [[-46, -40, 50, 56.5]] : [[-46, -40, -21, -16], [-2, 3, 50, 56.5]]) {
-      const st = zz.map((z, i) => ({ ...SPN(s, z, i === 0 || i === 3 ? 0.12 : 1), steps: i === 1 ? 1 : 5 }));
-      const up = s > 0 ? [-0.5, PI / 2 - 0.02] : [PI / 2 + 0.02, PI + 0.5], dn = s > 0 ? [-PI / 2 + 0.02, -0.5] : [PI + 0.5, 1.5 * PI - 0.02];
-      const sp = skinHull(st, { radial: 22, arc: up });
-      add(sp.geometry, K.hull);
-      add(skinHull(st, { radial: 10, arc: dn }).geometry, K.hullDark);
-      for (let z = zz[1] + 0.3; z < zz[2] - 1.5; z += 6.4) {
-        const z1 = Math.min(z + 6.2, zz[2] - 0.3);
-        add(sp.raised({ z0: z, z1, angle: s > 0 ? 0 : PI, shift: s * 0.25, height: 3.2, depth: 0.12, segZ: 2, segS: 2 }), K.service);
-        add(sp.raised({ z0: z + 0.25, z1: z1 - 0.25, angle: s > 0 ? 0 : PI, shift: s * 0.25, height: 2.7, depth: 0.22, segZ: 2, segS: 2 }), K.service);
-      }
-      add(sp.strip({ z0: zz[1], z1: zz[2], angle: s > 0 ? 0.62 : PI - 0.62, width: 0.25, depth: 0.1, segZ: 4 }), K.mech);
-    }
     const range = (y0, y1) => (s > 0 ? [aM(1, y0), aM(1, y1)] : [aM(-1, y1), aM(-1, y0)]);
     for (const z of [-35.5]) { const [a0, a1] = range(5.0, 6.8); add(refM.raised({ z0: z, z1: z + 1.6, a0, a1, depth: 0.05, segZ: 1, segS: 2 }), K.hullDark); }
     // panneaux composites sombres du haut des flancs (entre les couples, hors baies et inscriptions)
@@ -1007,7 +1008,6 @@ function atalanteExterior(ctx, E) {
   }
   for (const z of [-67, -56.5, -50.5, -45.4]) add(bowRef.band({ z, width: 0.45, depth: 0.12, segS: 200 }), K.service);
   for (const z of [57.6]) add(aftRef.band({ z, width: 0.45, depth: 0.12, segS: 200 }), K.service);
-  add(aftRef.band({ z: 67.1, width: 0.7, depth: 0.14, segS: 200 }), K.bare);   // bouclier thermique arrière
 
   // ---------------------------------------------------------------- pont arrière : cellules de lancement, dorsale, radiateurs
   aoId = 'spine';
@@ -1075,6 +1075,133 @@ function atalanteExterior(ctx, E) {
     add(new THREE.TorusGeometry(r * 1.55, 0.12, 8, 36), K.mech, [CX + x, y, 67.75]);
   }
 
+  // ================================================================ silhouette : épaules, taille, section moteur
+  // La coque pressurisée garde sa section (l'intérieur n'a que 0,2 m de marge) : la « taille de guêpe » se
+  // fait par contraste, avec des masses rapportées AU-DELÀ de la coque, sous les baies (y < 3,4) :
+  //  - épaules : deux modules de mission arrimés sur berceaux (z -57..-22, ±24,5 m), plus bas que la quille ;
+  //  - section moteur : deux réservoirs d'ergols sur selles (z 38..65) tenus par une couronne de poussée
+  //    (z 63..67,3, ±22,5 m, y -7..13,6) ;
+  //  - taille (z -12..38) : quille remplacée par une poutre-caisson ouverte, poutres latérales en treillis ;
+  //  - toit du château : rack de conteneurs de mission (la masse avant monte, la taille reste basse).
+  // Rien au-dessus de y 3,4 sur les flancs : baies, trappe de soute, tube, collier et bras restent dégagés.
+  aoId = 'pod';
+  const pods = [];
+  const POD = (s, z, k, steps) => ({ x: CX + s * 21.4, z, y: -1.3, w: 0.6 + 2.9 * k, tw: 0.5 + 2.5 * k, h: 1.0 + 3.5 * k, hb: 1.0 + 3.7 * k, c: 0.3 + 1.0 * k, r: 0.15, steps });
+  for (const s of [-1, 1]) {
+    const px = CX + s * 21.4, aOut = s > 0 ? 0 : PI;
+    const st = [POD(s, -57.5, 0.3, 4), POD(s, -52, 0.9, 2), POD(s, -49.5, 1, 1), POD(s, -27, 1, 3), POD(s, -22, 0.5)];
+    const pod = skinHull(st, { radial: 30, arc: [-0.3, PI + 0.3], cap0: true, cap1: true });
+    add(pod.geometry, K.hull); add(pod.cap0, K.hullDark); add(pod.cap1, K.service);
+    pods.push({ pod, s, aOut });
+    add(skinHull(st, { radial: 14, arc: [PI + 0.3, TAU - 0.3] }).geometry, K.hullDark);
+    // selles du berceau (bandes de cerclage), verrous, poutres de liaison à la coque, bracons sous le ventre
+    for (const z of [-45, -37, -29]) {
+      add(pod.band({ z, width: 0.8, depth: 0.16, segS: 48 }), K.service);
+      add(pod.band({ z, width: 0.22, depth: 0.22, segS: 48 }), K.mech);
+      // joug d'arrimage : poutre de la coque par-dessus le module, verrou et tendeur sur la face externe
+      add(bevelBox(8.2, 0.45, 0.9, 0.1), K.mech, [CX + s * 20.9, 3.42, z]);
+      add(bevelBox(0.5, 2.2, 0.9, 0.08), K.mech, [px + s * 3.55, 2.2, z]);
+      add(bevelBox(0.9, 0.5, 1.2, 0.08), K.hazard, [px - s * 1.6, 3.7, z]);
+      for (const [y, h] of [[2.0, 0.9], [-1.5, 0.8]]) add(bevelBox(3.0, h, 1.0, 0.1), K.mech, [CX + s * 17.2, y, z]);
+      add(rodBetween(V(CX + s * 8.2, -3.4, z), V(CX + s * 18.6, -5.0, z), 0.2, 8), K.mech);
+      add(rodBetween(V(CX + s * 8.2, -3.4, z + 2.6), V(CX + s * 18.6, -5.0, z), 0.12, 6), K.mech);
+    }
+    // panneaux du module (composite sombre), bande d'accent, trappes de service
+    for (const [z0, z1] of [[-48.4, -45.8], [-44.2, -37.8], [-36.2, -29.8], [-28.2, -24]]) {
+      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: aOut, shift: s * 0.4, height: 3.6, depth: 0.08, segZ: 2, segS: 2 }), K.hullDark);
+      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: PI / 2, shift: s * 0.4, height: 3.0, depth: 0.05, segZ: 2, segS: 2 }), hullB);
+    }
+    add(pod.strip({ z0: -51, z1: -23, angle: s > 0 ? 0.55 : PI - 0.55, width: 0.3, depth: 0.04, segZ: 6 }), K.accent);
+    // mât de capteurs avant (perche, collier, tête) et RCS de proue reportés sur le module
+    const nose = V(px, -1.1, -57.5);
+    add(rodBetween(nose, V(px, -1.1, -64.5), 0.16, 10), K.mech);
+    add(rodBetween(V(px, -1.1, -64.5), V(px, -1.1, -65.6), 0.3, 12, 0.22), K.service);
+    add(new THREE.SphereGeometry(0.38, 14, 8), K.black, [px, -1.1, -65.8]);
+    add(rodBetween(V(px, -1.1, -60.5), V(px + s * 1.2, -0.2, -60.5), 0.05, 6), K.chrome);
+    for (const a of [0.42, -0.42]) partsM(rcsBlock({ size: 1.0, dirs: ['+y', '+x', '-x', '-z'] }), onHull(pod, -47.6, s > 0 ? a : PI - a, 0, 0.02));
+    partsM(lightPod({ r: 0.18 }), onHull(pod, -51.4, aOut, 0, 0.02), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
+  }
+
+  // ---------------------------------------------------------------- réservoirs d'ergols (section moteur)
+  aoId = 'tank';
+  const TK = { r: 2.9, y: -2.0, z0: 41, z1: 62, dx: 20.8 };
+  for (const s of [-1, 1]) {
+    const tx = CX + s * TK.dx, L = TK.z1 - TK.z0;
+    add(new THREE.CylinderGeometry(TK.r, TK.r, L, 30, 1, true).rotateX(PI / 2), K.hull, [tx, TK.y, (TK.z0 + TK.z1) / 2]);
+    add(new THREE.SphereGeometry(TK.r, 30, 7, 0, TAU, 0, PI / 2).rotateX(-PI / 2), K.hull, [tx, TK.y, TK.z0]);
+    add(new THREE.SphereGeometry(TK.r, 30, 5, 0, TAU, 0, PI / 2).rotateX(PI / 2), K.hull, [tx, TK.y, TK.z1]);
+    add(new THREE.CylinderGeometry(0.5, 0.5, 0.5, 14).rotateX(PI / 2), K.mech, [tx, TK.y, TK.z0 - TK.r - 0.15]);   // piquage avant
+    for (const z of [47.7, 55.3]) add(new THREE.CylinderGeometry(TK.r + 0.03, TK.r + 0.03, 0.14, 30, 1, true).rotateX(PI / 2), K.mech, [tx, TK.y, z]);   // soudures
+    for (const z of [43.5, 51.5, 59.5]) {
+      add(new THREE.CylinderGeometry(TK.r + 0.12, TK.r + 0.12, 0.7, 30, 1, true).rotateX(PI / 2), K.service, [tx, TK.y, z]);   // selle
+      add(new THREE.TorusGeometry(TK.r + 0.12, 0.09, 6, 30), K.hazard, [tx, TK.y, z - 0.42]);
+      add(bevelBox(3.3, 0.9, 1.0, 0.1), K.mech, [CX + s * 17.35, 0.1, z]);                                       // pylône haut
+      add(rodBetween(V(CX + s * 14.6, -2.5, z), V(tx - s * 1.9, TK.y - 2.0, z), 0.22, 8), K.mech);                // bracon bas
+    }
+    // gaine d'isolation (bande composite sur le dessus) et conduite d'alimentation vers le bouclier arrière
+    add(new THREE.CylinderGeometry(TK.r + 0.05, TK.r + 0.05, L - 1.0, 12, 1, true, PI - 0.6, 1.2).rotateX(PI / 2), K.hullDark, [tx, TK.y, (TK.z0 + TK.z1) / 2]);
+    add(rodBetween(V(tx - s * 1.6, TK.y + 2.3, 60.2), V(CX + s * 14.2, 2.6, 62.6), 0.2, 8), K.mech);
+  }
+
+  // ---------------------------------------------------------------- couronne de poussée (bâti moteur élargi)
+  aoId = 'crown';
+  const CRS = { x: CX, y: 3.4, w: 22.5, tw: 18.5, h: 10.2, hb: 10.4, c: 4.4, r: 0.3 };
+  const hole = { hole: [CX - 10.2, -0.2, CX + 10.2, 7.4] };
+  const crown = skinHull([{ ...CRS, z: 63 }, { ...CRS, z: 67.3 }], { radial: 64, smooth: false, steps: 1, cap0: hole, cap1: hole });
+  add(crown.geometry, K.hull); add(crown.cap0, K.service); add(crown.cap1, K.service);
+  for (const z of [63.35, 66.95]) add(crown.band({ z, width: 0.5, depth: 0.14, segS: 72 }), K.mech);
+  add(crown.strip({ z0: 63.6, z1: 66.7, angle: -PI / 2, width: 7, depth: 0.06, segZ: 2 }), K.hullDark);
+  for (const s of [-1, 1]) add(crown.strip({ z0: 63.6, z1: 66.7, angle: s > 0 ? 0 : PI, width: 6.5, depth: 0.06, segZ: 2 }), K.hullDark);
+  // goussets de la face avant (de la coque au bord de la couronne) et de la face arrière
+  for (const [x, y, w, h] of [[0, 11.0, 0.5, 4.8], [-9, 11.0, 0.5, 4.8], [9, 11.0, 0.5, 4.8], [0, -4.2, 0.5, 5.6], [-17.5, 3.5, 7.0, 0.5], [17.5, 3.5, 7.0, 0.5], [-12, -4.2, 0.5, 5.6], [12, -4.2, 0.5, 5.6]]) {
+    add(bevelBox(w, h, 1.6, 0.1), K.mech, [CX + x, y, 62.3]);
+    add(bevelBox(w, h, 0.4, 0.08), K.mech, [CX + x, y, 67.5]);
+  }
+  for (const a of [0.62, -0.7]) for (const s of [-1, 1]) partsM(rcsBlock({ size: 1.1, dirs: ['+y', '+x', '-x', '+z'] }), onHull(crown, 65.15, s > 0 ? a : PI - a, 0, 0.02));
+  // couronne de verniers : quatre moteurs d'appoint aux angles de la face arrière
+  const aux = [[-13.8, 10.0], [13.8, 10.0], [-15.0, -3.2], [15.0, -3.2]];
+  for (const [x, y] of aux) {
+    parts(nozzle({ rt: 0.5, re: 1.25, len: 2.8, wall: 0.06, seg: 20, rings: 6, mount: 0.6, bands: 1, gimbal: false }), [CX + x, y, 67.35]);
+    add(new THREE.TorusGeometry(1.5, 0.12, 6, 28), K.bare, [CX + x, y, 67.33]);
+  }
+  for (const s of [-1, 1]) {
+    parts(antenna({ type: 'mast', h: 4.6 }), [CX + s * 9.5, 13.6, 65.2]);
+    parts(antenna({ type: 'blade', h: 0.8 }), [CX + s * 4.5, 13.6, 64.3]);
+    partsM(lightPod({ r: 0.16 }), new THREE.Matrix4().makeTranslation(CX + s * 9.5, 13.6 + 4.6, 65.2), { mech: K.mech, lens: strobe });
+  }
+
+  // ---------------------------------------------------------------- taille : poutres latérales en treillis
+  aoId = 'truss';
+  for (const s of [-1, 1]) {
+    const zA = s > 0 ? -24 : -3.2, zB = 39.8, x = CX + s * 18.4, n = Math.round((zB - zA) / 2.6), dz = (zB - zA) / n;
+    for (const y of [0.1, -1.9]) add(bevelBox(0.32, 0.32, zB - zA, 0.05), K.mech, [x, y, (zA + zB) / 2]);
+    for (let i = 0; i <= n; i++) {
+      const z = zA + i * dz;
+      add(bevelBox(0.22, 1.8, 0.22, 0.03), K.service, [x, -0.9, z]);
+      if (i % 3 === 0) add(bevelBox(2.0, 0.42, 0.5, 0.06), K.mech, [CX + s * 17.3, -0.9, z]);   // pattes de fixation
+      if (i < n) add(rodBetween(V(x, i % 2 ? 0.0 : -1.8, z), V(x, i % 2 ? -1.8 : 0.0, z + dz), 0.07, 6), K.mech);
+    }
+    add(rodBetween(V(x - s * 0.35, -0.9, zA), V(x - s * 0.35, -0.9, zB), 0.13, 8), K.bare);   // conduite
+  }
+
+  // ---------------------------------------------------------------- toit du château : rack de conteneurs de mission
+  aoId = 'rack';
+  for (const z of [-19.6, -14.15, -8.65, -3.2]) add(bevelBox(10.0, 0.34, 0.45, 0.06), K.mech, [CX, 14.78, z]);
+  for (const s of [-1, 1]) {
+    for (const dx of [-1.0, 1.0]) add(bevelBox(0.3, 0.3, 16.9, 0.05), K.mech, [CX + s * 3.65 + dx, 15.05, -11.4]);
+    [-16.9, -11.4, -5.9].forEach((z, i) => {
+      const x = CX + s * 3.65, m = [K.service, hullB, K.hullDark, K.accent, K.service, hullB][i + (s > 0 ? 3 : 0)];
+      add(bevelBox(2.5, 2.5, 5.2, 0.1), m, [x, 16.45, z]);
+      for (const sx of [-1, 1]) add(bevelBox(0.06, 2.0, 4.5, 0.02), K.hullDark, [x + sx * 1.27, 16.45, z]);
+      for (const dz of [-1.4, 1.4]) {
+        add(bevelBox(2.62, 0.05, 0.16, 0.01), K.mech, [x, 17.72, z + dz]);
+        for (const sx of [-1, 1]) add(bevelBox(0.05, 2.5, 0.16, 0.01), K.mech, [x + sx * 1.31, 16.45, z + dz]);
+      }
+      add(bevelBox(0.5, 0.3, 0.5, 0.05), K.mech, [x, 15.35, z - 2.3]);   // verrous tournants
+      add(bevelBox(0.5, 0.3, 0.5, 0.05), K.mech, [x, 15.35, z + 2.3]);
+    });
+  }
+
   // ================================================================ amarrage : collier du tube, pinces, bras, ombilicaux
   aoId = 'dock';
   {
@@ -1138,15 +1265,14 @@ function atalanteExterior(ctx, E) {
   aoId = 'hull';
   for (const s of [-1, 1]) {
     for (const [z, hull] of [[-47.5, bowRef], [58.5, aftRef]]) {
-      const fore = z < 0 ? '-z' : '+z';
-      partsM(rcsBlock({ size: 1.2, dirs: ['+y', '+x', '-x', fore] }), onHull(hull, z, s > 0 ? 0.33 : PI - 0.33, 0, 0.02));
-      partsM(rcsBlock({ size: 1.2, dirs: ['+y', '+x', '-x', fore] }), onHull(hull, z, s > 0 ? -0.33 : PI + 0.33, 0, 0.02));
+      // blocs bas déplacés sur les modules d'épaule et la couronne moteur (ils tireraient dans les réservoirs)
+      partsM(rcsBlock({ size: 1.2, dirs: z < 0 ? ['+y', '+x', '-x', '-z'] : ['+y', '+x', '-x'] }), onHull(hull, z, s > 0 ? 0.33 : PI - 0.33, 0, 0.02));
     }
     partsM(lightPod({ r: 0.22 }), onHull(refM, -46.2, aM(s, 7.4)), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
     partsM(lightPod({ r: 0.16 }), onHull(refS, -41.8, aS(s, 13.6)), { mech: K.mech, lens: strobe });
   }
-  partsM(lightPod({ r: 0.2 }), onHull(aftRef, 66.2, PI / 2), { mech: K.mech, lens: K.lensWhite });
-  partsM(lightPod({ r: 0.2 }), new THREE.Matrix4().compose(V(CX, -4.5, 8), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), PI), V(1, 1, 1)), { mech: K.mech, lens: navRed });
+  partsM(lightPod({ r: 0.2 }), new THREE.Matrix4().makeTranslation(CX, 13.62, 65.2), { mech: K.mech, lens: K.lensWhite });
+  partsM(lightPod({ r: 0.2 }), new THREE.Matrix4().compose(V(CX, -4.5, 7.93), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), PI), V(1, 1, 1)), { mech: K.mech, lens: navRed });
   // nez : canon axial (bouche) et radôme
   add(new THREE.CylinderGeometry(0.62, 0.78, 1.6, 24, 1, false), K.mech, [CX, 5.6, -76.6], [PI / 2, 0, 0]);
   add(new THREE.CylinderGeometry(0.4, 0.4, 0.1, 20), K.black, [CX, 5.6, -77.42], [PI / 2, 0, 0]);
@@ -1207,13 +1333,14 @@ function atalanteExterior(ctx, E) {
   const rStripe = Lv.region(28, 0.6, (d) => { d.stripe(0.3, 0.26, d.accent); d.stripe(0.06, 0.1, d.accent); });
   const rChevV = Lv.region(0.4, 6.4, (d) => d.chevrons(0, 0, 0.4, 6.4, { pitch: 0.26 }));
   const rDock = Lv.region(8, 0.5, (d) => { d.rect(0, 0, 8, 0.5, ink); d.text('SAS 3 · ARRIMAGE ÉQUIPAGE', 4, 0.07, 0.34, { color: '#e7c23a', align: 'center', spacing: 0.1 }); });
-  const rThr = Lv.region(9, 0.62, (d) => { d.chevrons(0, 0, 9, 0.16, { pitch: 0.14 }); d.rect(0, 0.18, 9, 0.44, ink); d.text('DANGER · SOUFFLE DES TUYÈRES', 4.5, 0.24, 0.32, { color: '#e7c23a', align: 'center', spacing: 0.08 }); });
+  const rThr = Lv.region(4.2, 0.62, (d) => { d.chevrons(0, 0, 4.2, 0.16, { pitch: 0.14 }); d.rect(0, 0.18, 4.2, 0.44, ink); d.text('DANGER · SOUFFLE', 2.1, 0.24, 0.32, { color: '#e7c23a', align: 'center', spacing: 0.08, fit: 4.0 }); });
   const rRcs = Lv.region(1.6, 0.42, (d) => { d.rect(0, 0, 1.6, 0.42, ink); d.text('RCS', 0.8, 0.07, 0.3, { color: '#e7c23a', align: 'center' }); });
   // petits marquages (sans usure : texte < 0,25 m) : trappes EVA, numéros de couple
   const rEva = eva.map((e) => Lv.region(1.5, 0.34, (d) => { d.chevrons(0, 0, 0.34, 0.34, { pitch: 0.1 }); d.rect(0.38, 0, 1.12, 0.34, ink); d.text(`SAS EVA ${e.n}`, 0.94, 0.07, 0.2, { color: '#e7c23a', align: 'center', fit: 1.05 }); }));
   const frames = [-38, -31, -14, 0, 17, 36.5, 54];
   const rFrame = frames.map((z) => Lv.region(1.0, 0.26, (d) => d.text(`COUPLE ${String(Math.round(z + 80)).padStart(3, '0')}`, 0.5, 0.04, 0.17, { color: '#2c2f32', align: 'center', weight: 600, fit: 0.95 })));
   const rStep = Lv.region(2.2, 0.3, (d) => d.text('NE PAS MARCHER', 1.1, 0.05, 0.2, { color: '#7a2a20', align: 'center', fit: 2.1 }));
+  const rPod = [1, 2].map((n) => Lv.region(6.6, 0.5, (d) => d.text(`MODULE DE MISSION ${n}`, 3.3, 0.07, 0.34, { color: ink, align: 'center', spacing: 0.1, fit: 6.4 })));
   // suie (A-6) : taches radiales autour des tuyères et des RCS
   const rSoot = Lv.sootRegion(4, 4, { radial: true, alpha: 0.85 });
   Lv.build();
@@ -1228,7 +1355,7 @@ function atalanteExterior(ctx, E) {
     decal(refS.patch({ z0: -41.2, z1: -31.8, ...RS(10.45, 11.95), uv: rReg.uv, readable: true, segZ: 6, segS: 2, off: 0.09 }));
     decal(bowRef.patch({ z0: -64.4, z1: -60.3, angle: s > 0 ? 0 : PI, shift: s * -0.1, height: 3.2, uv: rNum.uv, readable: true, segZ: 10, segS: 6, off: 0.02 }));
     decal(refM.patch({ z0: -45.6, z1: 56.4, ...R(7.8, 8.4), uv: rStripe.uv, readable: true, segZ: 40, segS: 2, off: 0.02 }));
-    decal(aftRef.patch({ z0: 58.4, z1: 66.6, angle: s > 0 ? 0 : PI, shift: s * -1.6, height: 0.62, uv: rThr.uv, readable: true, segZ: 10, segS: 2, off: 0.02 }));
+    decal(aftRef.patch({ z0: 58.4, z1: 62.6, angle: s > 0 ? 0 : PI, shift: s * -1.6, height: 0.62, uv: rThr.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
     for (const [z, h] of [[-47.5, bowRef], [58.5, aftRef]]) decal(h.patch({ z0: z - 0.8, z1: z + 0.8, angle: s > 0 ? 0 : PI, shift: s * 3.5, height: 0.42, uv: rRcs.uv, readable: true, segZ: 2, segS: 2, off: 0.02 }));
   }
   decal(bowRef.patch({ z0: -49.9, z1: -45.9, angle: PI / 2, height: 4.2, uv: rNum.uv, readable: true, up: [0, 0, -1], segZ: 6, segS: 6, off: 0.02 }));
@@ -1238,10 +1365,12 @@ function atalanteExterior(ctx, E) {
     // « NE PAS MARCHER » sur les ailerons radiateurs (face intérieure, près de l'emplanture)
     const g = planeDecal(2.2, 0.3, rStep.uv); g.rotateY(-s * PI / 2); g.rotateZ(-s * 0.42);
     add(g, LM, [CX + s * (15.2 + Math.sin(0.42) * 1.2) - s * 0.135, 9.75 + Math.cos(0.42) * 1.2, 38]);
-    for (const [z, h] of [[-47.5, bowRef], [58.5, aftRef]]) for (const a of s > 0 ? [0.33, -0.33] : [PI - 0.33, PI + 0.33]) decal(h.patch({ z0: z - 0.95, z1: z + 0.95, angle: a, height: 1.9, uv: rSoot.uv, segZ: 3, segS: 3, off: 0.015 }));
+    for (const [z, h] of [[-47.5, bowRef], [58.5, aftRef]]) for (const a of s > 0 ? [0.33] : [PI - 0.33]) decal(h.patch({ z0: z - 0.95, z1: z + 0.95, angle: a, height: 1.9, uv: rSoot.uv, segZ: 3, segS: 3, off: 0.015 }));
   }
   // bouclier arrière : suie autour de chaque tuyère (décalcomanies planes sur le culot, z 67,5)
   for (const [x, y, w] of [[0, 4.4, 7.2], [-8, 3.0, 5.4], [8, 3.0, 5.4], [-9.4, 7.0, 2.2], [9.4, 7.0, 2.2], [-4.6, -0.1, 2.2], [4.6, -0.1, 2.2]]) add(planeDecal(w, w, rSoot.uv), LM, [CX + x, y, 67.53]);
+  for (const [x, y] of aux) add(planeDecal(3.0, 3.0, rSoot.uv), LM, [CX + x, y, 67.32]);
+  for (const { pod, s, aOut } of pods) decal(pod.patch({ z0: -44.4, z1: -37.8, angle: aOut, shift: s * 2.75, height: 0.5, uv: rPod[s > 0 ? 0 : 1].uv, readable: true, segZ: 4, segS: 1, off: 0.02 }));
   // marquage du sas : chevrons autour du collier, plaque d'identification
   {
     const zt = SHIPLOCK.z;
@@ -1255,7 +1384,14 @@ function atalanteExterior(ctx, E) {
   const occ = [
     { id: 'castle', min: [CX - 15.9, 8.8, -45.2], max: [CX + 15.9, 14.6, 5.5], r: 6, k: 0.8 },
     { id: 'mast', min: [CX - 5.2, 14.6, -39.4], max: [CX + 5.2, 17.4, -21.2], r: 3.5, k: 0.6 },
-    { id: 'keel', min: [CX - 8.6, -4.5, -53], max: [CX + 8.6, -2.2, 52], r: 3, k: 0.6 },
+    { id: 'keel', min: [CX - 8.6, -4.5, -53], max: [CX + 8.6, -2.2, -12], r: 3, k: 0.6 },
+    { id: 'keel', min: [CX - 8.6, -4.5, 22], max: [CX + 8.6, -2.2, 52], r: 3, k: 0.6 },
+    ...[-1, 1].map((s) => ({ id: 'pod', min: [CX + s * 21.4 - 3.5, -6.0, -57.5], max: [CX + s * 21.4 + 3.5, 3.4, -22], r: 3, k: 0.6 })),
+    ...[-1, 1].map((s) => ({ id: 'tank', min: [CX + s * 20.8 - 2.9, -4.9, 38.1], max: [CX + s * 20.8 + 2.9, 0.9, 64.9], r: 2.5, k: 0.55 })),
+    { id: 'crown', min: [CX - 18.5, 7.4, 63], max: [CX + 18.5, 13.6, 67.3], r: 2.5, k: 0.5 },
+    { id: 'crown', min: [CX - 22.5, -7.0, 63], max: [CX + 22.5, -0.2, 67.3], r: 2.5, k: 0.5 },
+    ...[-1, 1].map((s) => ({ id: 'crown', min: [s > 0 ? CX + 10.2 : CX - 22.5, -0.2, 63], max: [s > 0 ? CX + 22.5 : CX - 10.2, 7.4, 67.3], r: 2.5, k: 0.5 })),
+    { id: 'rack', min: [CX - 5, 14.6, -19.6], max: [CX + 5, 17.7, -3.2], r: 2.5, k: 0.55 },
     { id: 'spine', min: [CX - 4.2, 9.8, 19], max: [CX + 4.2, 11.8, 57.5], r: 3, k: 0.6 },
     { id: 'spine', min: [CX - 8.7, 9.8, 21.7], max: [CX - 4.5, 11.6, 53.3], r: 2, k: 0.5 },
     { id: 'spine', min: [CX + 4.5, 9.8, 21.7], max: [CX + 8.7, 11.6, 53.3], r: 2, k: 0.5 },
@@ -1264,7 +1400,6 @@ function atalanteExterior(ctx, E) {
     { id: 'stern', min: [CX - 11, -1.2, 67.5], max: [CX + 11, 8.3, 70], r: 3, k: 0.6 },
     { id: 'dock', min: [63, -1.8, -14], max: [65.8, 5.6, -4], r: 2.5, k: 0.6 },
     ...[-22, 2, 50].map((z) => ({ id: 'dock', min: [36, 6.3, z - 1.6], max: [64.9, 9.4, z + 1.6], r: 2, k: 0.5 })),
-    ...[[1, -40, 50]].concat([[-1, -40, -21], [-1, -2, 50]]).map(([s, a, b]) => ({ id: 'spn', min: [CX + s * 16.4 - 2.8, -1.9, a], max: [CX + s * 16.4 + 2.8, 3.6, b], r: 2.5, k: 0.55 })),
   ];
   const tone = (x, y, z) => 1 + 0.035 * Math.sin(z * 0.11 + Math.sin(x * 0.07) * 2.1) + 0.025 * Math.sin(z * 0.043 - y * 0.2 + 1.3);
   const t0 = performance.now();

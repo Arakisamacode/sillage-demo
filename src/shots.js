@@ -79,6 +79,7 @@ export const SHOTS = {
   ata_dock: { pos: [44, 9, -34], look: [66, 3, -9], fov: 66 },
   ata_top: { pos: [118, 48, -70], look: [82, 10, -12], fov: 55 },
   ata_engines: { pos: [104, 10, 96], look: [82, 4, 68], fov: 55 },
+  ata_profile: { pos: [292, 5, -4], look: [82, 5, -4], fov: 36 },
   faucon_front: { pos: [-1.5, 3.2, 22.5], look: [9, 2.0, 17.5], fov: 58 },
   faucon_side: { pos: [11, 3.4, 27.6], look: [12.5, 2.0, 18], fov: 75 },
   // vue arrière trois-quarts (tuyères à volets) : les piles de conteneurs ont quitté l'aire 04 et ne masquent plus rien
