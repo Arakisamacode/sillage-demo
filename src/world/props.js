@@ -326,18 +326,17 @@ export function buildProps(ctx) {
   const colors = [0x8a3a22, 0x2c4f6e, 0x5d6656, 0x9a5a1e, 0x6b6e70, 0x3a5a4a];
   const labels = ['SOL 4471 22', 'HAL 0918 07', 'SOL 2209 40', 'KRV 7731 18', 'SOL 0042 09', 'HAL 5512 33'];
   let ci = 0;
-  for (let i = 0; i < 3; i++) {
-    for (let j = 0; j < 2; j++) {
-      const x = STORAGE.x - 6.0 + j * 2.7, z = STORAGE.z - 2;
-      const stack = i === 0 ? 3 : i === 1 ? 2 : 1;
-      for (let k = 0; k < stack; k++) container(ctx, x + (k % 2) * 0.08 - 0.04, k * 2.6, z + i * 0.0 + (i - 1) * 0, 0, colors[ci++ % colors.length], labels[ci % labels.length]);
-      if (i > 0) break;
-    }
+  // deux piles couchées selon x (x 21,2..27,2 ; z 19,8..24,8) : hors du cercle de l'aire 04 et à 1,5 m du bout des
+  // tuyères du chasseur (elles le traversaient et masquaient sa vue arrière), devant le volet roulant sans le
+  // boucher ; la pile du fond reste à deux niveaux sous la passerelle arrière (y 8, z ≥ 24,7)
+  for (const [row, stack] of [[0, 3], [1, 2]]) {
+    const x = STORAGE.x - 1.8, z = STORAGE.z - 1.0 + row * 2.55;
+    for (let k = 0; k < stack; k++) container(ctx, x + (k % 2) * 0.08 - 0.04, k * 2.6, z, Math.PI / 2, colors[ci++ % colors.length], labels[ci % labels.length]);
   }
   // seconde rangée de conteneurs le long du mur du fond (couchés selon x)
   for (let k = 0; k < 2; k++) container(ctx, 12, k * 2.6, Z_BACK - 2.0, Math.PI / 2, colors[(ci++ + 2) % colors.length], labels[(ci + 3) % labels.length]);
   // caisses et palettes devant
-  const crateSpots = [[STORAGE.x + 2.5, STORAGE.z - 4], [STORAGE.x + 4.2, STORAGE.z - 4.2], [STORAGE.x + 3.3, STORAGE.z - 1.5], [STORAGE.x + 1.5, STORAGE.z + 2], [STORAGE.x + 4.5, STORAGE.z + 1]];
+  const crateSpots = [[STORAGE.x + 2.5, STORAGE.z - 4], [STORAGE.x + 4.2, STORAGE.z - 4.2], [STORAGE.x + 3.3, STORAGE.z - 1.5], [STORAGE.x + 2.1, STORAGE.z + 2.6], [STORAGE.x + 4.5, STORAGE.z + 1]];
   crateSpots.forEach(([x, z], i) => {
     pallet(ctx, x, z, rand() * 0.3);
     let y = 0.13;

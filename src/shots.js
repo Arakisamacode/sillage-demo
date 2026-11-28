@@ -81,7 +81,8 @@ export const SHOTS = {
   ata_engines: { pos: [104, 10, 96], look: [82, 4, 68], fov: 55 },
   faucon_front: { pos: [-1.5, 3.2, 22.5], look: [9, 2.0, 17.5], fov: 58 },
   faucon_side: { pos: [11, 3.4, 27.6], look: [12.5, 2.0, 18], fov: 75 },
-  faucon_rear: { pos: [24, 3.2, 11.8], look: [12.5, 2.3, 18.0], fov: 58 },
+  // vue arrière trois-quarts (tuyères à volets) : les piles de conteneurs ont quitté l'aire 04 et ne masquent plus rien
+  faucon_rear: { pos: [26.5, 3.0, 11.5], look: [13.5, 2.3, 18.0], fov: 45 },
   faucon_top: { pos: [24, 9, 10], look: [12.5, 2.2, 18], fov: 55 },
   faucon_intake: { pos: [7.5, 2.7, 20.5], look: [11, 2.25, 19.0], fov: 50 },
   faucon_cockpit: { pos: [7, 4.6, 20.5], look: [9.6, 3.2, 18], fov: 55 },

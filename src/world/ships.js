@@ -273,11 +273,12 @@ function heronExterior(S, ctx) {
   const K = kitMaterials(mats, { hull: HULL, dark: 0x2e3236, accent: 0x2c6d8c, wear: 1.1 });
   // nez : laque lisse (pas de joints de tôle courbés par le resserrement du contour, H-3)
   const noseM = mats.paint(HULL, { kind: 'smooth', uv: 1, grime: 0.8, scratch: 0.75, rust: 0.04, floor: 0.5, ns: 0.8 });
+  // radôme : composite mat de la teinte de la coque, un ton plus bas (un radôme crème formait un « museau » de face)
+  const radome = mats.paint(0xa6a399, { plain: true, rough: 0.78, grime: 0.45 });
   const NZ = nozzleMaterials(mats, { glow: 0x9cc4ff, idle: 0.0, key: 'heron' });
   const VZ = nozzleMaterials(mats, { glow: 0x8ab8ff, idle: 0.0, key: 'heronv' });
   const M = { ...K, ...NZ, fin: mats.smooth(0x9a9c9e, 0.45, 0.9, { grime: 0.7, rust: 0.05, floor: 0 }), lens: K.lensWhite, mech: K.mech, chrome: K.chrome };
   const VM = { ...M, outer: VZ.outer, inner: VZ.inner, lip: VZ.lip, glow: VZ.glow };
-  const frameDS = ds(K.frame);
   // doublure du poste plus claire (le poste n'est plus un trou noir vu de l'extérieur ni depuis le siège)
   const liner = ds(mats.paint(0x6a7076, { plain: true, rough: 0.6, grime: 0.3 }));
   const glass = shipGlass(mats, true);
@@ -293,7 +294,7 @@ function heronExterior(S, ctx) {
   const L = new LiveryAtlas({ ppm: 40, accent: '#2c6d8c', wear: 0.5, seed: 907 });
   const rStripe = L.region(22.0, 0.46, (d) => { d.stripe(0.14, 0.3, d.accent); d.stripe(0.0, 0.07, '#25282b'); });
   const rReg = L.region(9.6, 0.86, (d) => d.text(`HÉRON MK II · ${HERON_REG}`, 0.05, 0.12, 0.62, { color: '#26292c', spacing: 0.06 }));
-  const rOp = L.region(7.4, 0.3, (d) => d.text('ARMATEUR LIBRE · PORT D’ATTACHE HALDEN-7 · AIRE 02', 0.04, 0.05, 0.2, { color: '#3a3e42', weight: 600, spacing: 0.08 }));
+  const rOp = L.region(7.4, 0.3, (d) => d.text('ARMATEUR LIBRE · PORT D’ATTACHE HALDEN-7 · AIRE 02', 0.04, 0.05, 0.2, { color: '#3a3e42', weight: 600, spacing: 0.08 }), { res: 2 });
   const rNose = L.region(3.4, 1.25, (d) => {
     const c = d.ctx, k = d.px, H = 1.25 * k;
     c.fillStyle = d.accent; c.beginPath(); c.moveTo(0.5 * k, H); c.lineTo(3.4 * k, H); c.lineTo(3.4 * k, 0); c.lineTo(0, 0); c.fill();
@@ -304,26 +305,30 @@ function heronExterior(S, ctx) {
   const rWalk = L.region(3.2, 1.6, (d) => {
     d.rect(0, 0, 0.06, 1.6, '#2a2d30'); d.rect(3.14, 0, 0.06, 1.6, '#2a2d30');
     d.text('NE PAS MARCHER', 0.25, 0.62, 0.3, { color: '#2a2d30', weight: 700 });
-  });
-  const rPyl = L.region(2.0, 0.3, (d) => d.text('EMPORT · 1 200 KG', 0.03, 0.04, 0.2, { color: '#e2b83a', weight: 700 }));
+  }, { res: 2 });
+  const rPyl = L.region(2.0, 0.3, (d) => d.text('EMPORT · 1 200 KG', 0.03, 0.04, 0.2, { color: '#e2b83a', weight: 700 }), { res: 2 });
   const rChev = L.region(7.4, 0.3, (d) => d.chevrons(0, 0, 7.4, 0.3, { pitch: 0.2 }));
   const rChevV = L.region(3.0, 0.26, (d) => d.chevrons(0, 0, 3.0, 0.26, { pitch: 0.18 }));
   const rBlast = L.region(3.0, 0.5, (d) => { d.chevrons(0, 0, 3.0, 0.13, { pitch: 0.12 }); d.text('DANGER · SOUFFLE', 0.04, 0.16, 0.27, { color: '#e7c23a', weight: 700 }); });
-  const rCrew = L.region(2.6, 0.32, (d) => d.text('ACCÈS ÉQUIPAGE ▸', 0.03, 0.05, 0.23, { color: '#e2b83a', weight: 700 }));
+  const rCrew = L.region(2.6, 0.32, (d) => d.text('ACCÈS ÉQUIPAGE ▸', 0.03, 0.05, 0.23, { color: '#e2b83a', weight: 700 }), { res: 2 });
   const rRescue = L.region(2.6, 0.42, (d) => { d.rect(0, 0, 0.12, 0.42, d.accent); d.text('SECOURS ▸ ÉVACUATION', 0.22, 0.08, 0.24, { color: '#2a2d30', weight: 700 }); });
   const rNoPark = L.region(5.6, 0.36, (d) => { d.rect(0, 0, 5.6, 0.36, '#c9961c'); d.text('NE PAS STATIONNER SOUS LA SOUTE', 0.12, 0.08, 0.22, { color: '#1e2022', weight: 700, fit: 5.36 }); });
-  const rMach = L.region(1.6, 0.26, (d) => d.text('BAIE MACHINES', 0.03, 0.05, 0.18, { color: '#e2b83a', weight: 700, fit: 1.54 }));
+  const rMach = L.region(1.6, 0.26, (d) => d.text('BAIE MACHINES', 0.03, 0.05, 0.18, { color: '#e2b83a', weight: 700, fit: 1.54 }), { res: 2 });
   L.build();
-  const LM = L.material();
+  const LM = L.material({ env: 0.5 });   // marquages sombres du dos et des ailes non délavés par le reflet du plafond
   const decal = (geo) => S.add(geo, LM, [0, 0, 0], null, { cast: false, receive: true });
 
   // ---------------------------------------------------------------- fuselage : stations
   // sections trapèze chanfreiné-arrondi : ventre plat, flancs à peine inclinés, arêtes biseautées
   const B = { w: 4.6, tw: 4.4, h: 3.5, y: 5.0, c: 0.65, r: 0.28 };
+  // nez en ogive tendue : pointe abaissée (y 3,98) et allongée d'un mètre, sections plus larges que hautes
+  // (lecture « étrave » en plan, pas de bulbe rond de face) ; à partir de z -16,6 (poste, siège, berceau de
+  // menton, train avant) les stations sont inchangées
   const ST = [
-    { z: -20.3, w: 0.32, tw: 0.24, h: 0.17, hb: 0.2, y: 4.22, c: 0.06, r: 0.06 },
-    { z: -19.65, w: 1.65, tw: 1.15, h: 0.85, hb: 0.85, y: 4.32, c: 0.3, r: 0.22 },
-    { z: -18.4, w: 2.75, tw: 2.0, h: 1.75, hb: 1.35, y: 4.62, c: 0.48, r: 0.28 },
+    { z: -21.35, w: 0.09, tw: 0.06, h: 0.05, hb: 0.05, y: 3.98, c: 0.02, r: 0.02 },
+    { z: -20.6, w: 0.78, tw: 0.5, h: 0.4, hb: 0.3, y: 4.02, c: 0.14, r: 0.1 },
+    { z: -19.4, w: 1.85, tw: 1.25, h: 1.12, hb: 0.8, y: 4.2, c: 0.32, r: 0.2 },
+    { z: -18.0, w: 2.95, tw: 2.2, h: 2.02, hb: 1.36, y: 4.6, c: 0.5, r: 0.26 },
     { z: -16.6, w: 3.8, tw: 3.0, h: 2.8, hb: 1.9, y: 4.97, c: 0.6, r: 0.28 },
     { z: -14.6, w: 4.45, tw: 3.9, h: 3.35, hb: 2.25, y: 5.0, c: 0.65, r: 0.28 },
     { z: -12.4, ...B, tw: 4.3, hb: 2.65 },
@@ -336,31 +341,44 @@ function heronExterior(S, ctx) {
   const hold = { x: 3.62, y0: 2.02, y1: 4.98 };
   const H = skinHull(ST, { radial: 8, steps: 2, cap0: true, cap1: { hole: [-hold.x, hold.y0, hold.x, hold.y1] } });
   const WAIST = 0.42; // séparation peinture claire / composite (angle sous l'horizontale)
-  const arcLen = (z, a0, a1) => { const p0 = H.point(z, a0), p1 = H.point(z, a1); let d = p1.s - p0.s; if (d <= 0) d += p0.Lt; return d; };
+  const AZ = (v, z) => (typeof v === 'function' ? v(z) : v);
+  const arcLen = (z, a0, a1) => { const p0 = H.point(z, AZ(a0, z)), p1 = H.point(z, AZ(a1, z)); let d = p1.s - p0.s; if (d < -1e-6) d += p0.Lt; return Math.max(0, d); };
   const piece = (z0, z1, a0, a1, mat, o = {}) => {
     const zm = (z0 + z1) / 2, len = Math.max(arcLen(z0, a0, a1), arcLen(z1, a0, a1), arcLen(zm, a0, a1));
+    if (len < 0.004) return null;   // pièce dégénérée (deux vitrages jointifs)
     const segS = Math.max(2, Math.ceil(len / (o.ds ?? 0.14)));
     const segZ = Math.max(1, Math.ceil((z1 - z0) / (o.dz ?? 0.5)));
     const g = H.patch({ z0, z1, a0, a1, off: o.off ?? 0, segZ, segS, metric: true });
     S.add(g, mat, [0, 0, 0], null, o.opts ?? {});
     return g;
   };
-  // vitrages : bandes [z0, z1] × [a0, a1] (angles polaires, π/2 = dessus) — la coque et la doublure sont percées
-  const WS = { z0: -18.95, z1: -15.75, a0: 0.86, a1: RX - 0.86 };     // pare-brise
-  const SW = [{ z0: -17.5, z1: -14.1, a0: 0.3, a1: 0.76 }, { z0: -17.5, z1: -14.1, a0: RX - 0.76, a1: RX - 0.3 }];
+  // vitrages : z ∈ [z0, z1] × angle polaire ∈ [a0(z), a1(z)] (π/2 = dessus) — la coque et la doublure sont percées.
+  // Verrière d'un seul tenant : pare-brise trapézoïdal et vitrages latéraux partagent la même ligne basse
+  // (seuil transversal à z = GZ.b puis ceinture à l'angle GZ.ab qui file vers les flancs) et la même ligne haute ;
+  // montants avant, médians et arrière inclinés et parallèles (pas de vitrages isolés en « yeux »)
+  const GZ = { b: -18.7, t: -16.2, ab: 0.4, at: 1.0, L: 3.3 };
+  const rake = (z0) => (z) => GZ.ab + (GZ.at - GZ.ab) * Math.min(1, Math.max(0, (z - z0) / (GZ.t - GZ.b)));
+  const aA = rake(GZ.b), aB = rake(GZ.b + GZ.L / 2), aC = rake(GZ.b + GZ.L);
+  const mir = (f) => (z) => RX - f(z);
+  const WS = { z0: GZ.b, z1: GZ.t, a0: aA, a1: mir(aA) };                     // pare-brise (un seul panneau)
+  const SW = [{ z0: GZ.b, z1: GZ.t + GZ.L, a0: aC, a1: aA }, { z0: GZ.b, z1: GZ.t + GZ.L, a0: mir(aA), a1: mir(aC) }];
   const holes = [WS, ...SW];
-  // découpe en tranches de z, puis en arcs : composite sous la ceinture, peinture au-dessus (moins les vitrages)
-  const cuts = [...new Set([zN, -12.4, -8.0, 12.5, zT, ...holes.flatMap((h) => [h.z0, h.z1])])].sort((a, b) => a - b);
+  // découpe en tranches de z (y compris aux cassures des montants), puis en arcs : composite sous la ceinture,
+  // peinture au-dessus (moins les vitrages)
+  const kinks = [GZ.b, GZ.t, GZ.b + GZ.L, GZ.t + GZ.L];
+  const ZR = -20.45;   // joint du radôme (pointe en composite clair : peau à part entière, pas un patch superposé)
+  const cuts = [...new Set([zN, ZR, -12.4, -8.0, 12.5, zT, ...kinks, ...holes.flatMap((h) => [h.z0, h.z1])])].sort((a, b) => a - b);
   const dzOf = (z) => (z < -12.4 ? 0.28 : z < -8 ? 0.5 : z < 12.5 ? 2.05 : 0.5);
   const NOSE_END = -8.8;
   for (let i = 0; i < cuts.length - 1; i++) {
     const za = cuts[i], zb = cuts[i + 1], dz = dzOf(za);
-    const inH = holes.filter((h) => h.z0 <= za + 1e-6 && h.z1 >= zb - 1e-6).sort((a, b) => a.a0 - b.a0);
+    const zm = (za + zb) / 2;
+    const inH = holes.filter((h) => h.z0 <= za + 1e-6 && h.z1 >= zb - 1e-6).sort((a, b) => AZ(a.a0, zm) - AZ(b.a0, zm));
     let a = -WAIST;
-    const top = za < -12.4 - 1e-6 ? noseM : K.hull;
+    const top = za < ZR - 1e-6 ? radome : za < -12.4 - 1e-6 ? noseM : K.hull;
     for (const h of inH) { piece(za, zb, a, h.a0, top, { dz }); a = h.a1; }
     piece(za, zb, a, RX + WAIST, top, { dz });
-    piece(za, zb, RX + WAIST, 2 * RX - WAIST, za < -12.4 - 1e-6 ? noseM : K.hullDark, { dz, ds: 0.2 });
+    piece(za, zb, RX + WAIST, 2 * RX - WAIST, za < -12.4 - 1e-6 ? top : K.hullDark, { dz, ds: 0.2 });
     // doublure intérieure du poste (vue depuis le siège : seuls les vitrages laissent voir dehors)
     if (zb <= NOSE_END + 1e-6 || za < NOSE_END) {
       const z1 = Math.min(zb, NOSE_END);
@@ -369,37 +387,46 @@ function heronExterior(S, ctx) {
       piece(za, z1, b, 3 * RX / 2 - 1e-3, liner, { off: -0.07, dz, ds: 0.2, opts: { cast: false } });
     }
   }
-  S.add(H.cap0, noseM);
-  // ventre du nez en composite (plus étroit que la ceinture : le nez reste clair vu de face), raccord cerclé
-  S.add(H.patch({ z0: -19.4, z1: -12.4, a0: RX + 0.78, a1: 2 * RX - 0.78, off: 0.006, segZ: 24, segS: 14, metric: true }), K.hullDark);
+  S.add(H.cap0, radome);
+  // ventre du nez en composite sous le poste seulement (de face, le dessous du nez reste peint : pas de « menton »)
+  S.add(H.patch({ z0: -16.2, z1: -12.4, a0: RX + 0.78, a1: 2 * RX - 0.78, off: 0.012, segZ: 12, segS: 14, metric: true }), K.hullDark);
   S.add(H.band({ z: -12.4, width: 0.26, depth: 0.04, a0: RX + WAIST - 0.04, a1: 2 * RX - WAIST + 0.04, segS: 40 }), K.service);
   S.add(H.cap1, K.hull);
   // collisions : nez (le reste du fuselage est couvert par les boîtes, la soute reste ouverte à l'arrière)
   collide(H.patch({ z0: zN, z1: NOSE_END, a0: -RX / 2 + 1e-3, a1: 3 * RX / 2 - 1e-3, segZ: 16, segS: 28 }));
 
-  // ---------------------------------------------------------------- verrière : vitrages + cadre en relief
-  const fr = (g) => S.add(g, frameDS);
+  // ---------------------------------------------------------------- verrière : vitrages + montants en relief
+  // montants peints couleur coque (et non cadres noirs épais) : la verrière se lit comme un vitrage dans la
+  // carrosserie ; les cadres traversent la doublure (base -0,09) pour fermer la tranche vue du siège
+  const pil = ds(noseM);
+  const fr = (g) => S.add(g, pil);
   for (const h of holes) {
-    S.add(H.patch({ z0: h.z0, z1: h.z1, a0: h.a0, a1: h.a1, off: -0.025, segZ: Math.ceil((h.z1 - h.z0) / 0.25), segS: 14 }), glass, [0, 0, 0], null, { cast: false });
-    // cadres pleine épaisseur (de la doublure à -0,09 jusqu'au relief extérieur) : la tranche est fermée
-    for (const z of [h.z0, h.z1]) fr(H.raised({ z0: z - 0.08, z1: z + 0.08, a0: h.a0 - 0.035, a1: h.a1 + 0.035, depth: 0.18, base: -0.09, segZ: 1, segS: 14 }));
-    for (const a of [h.a0, h.a1]) fr(H.strip({ z0: h.z0, z1: h.z1, angle: a, width: 0.15, depth: 0.18, base: -0.09, segZ: Math.ceil((h.z1 - h.z0) / 0.25) }));
+    S.add(H.patch({ z0: h.z0, z1: h.z1, a0: h.a0, a1: h.a1, off: -0.025, segZ: Math.ceil((h.z1 - h.z0) / 0.2), segS: h === WS ? 16 : 6 }), glass, [0, 0, 0], null, { cast: false });
   }
-  // meneaux du pare-brise, traverse, montant des vitrages latéraux
-  for (const a of [RX / 2 - 0.36, RX / 2 + 0.36]) fr(H.strip({ z0: WS.z0, z1: WS.z1, angle: a, width: 0.11, depth: 0.08, base: -0.02, segZ: 12 }));
-  fr(H.raised({ z0: -17.42, z1: -17.3, a0: WS.a0, a1: WS.a1, depth: 0.07, base: -0.02, segZ: 1, segS: 12 }));
-  for (const h of SW) fr(H.raised({ z0: -15.86, z1: -15.74, a0: h.a0, a1: h.a1, depth: 0.07, base: -0.02, segZ: 1, segS: 4 }));
-  // bandeau anti-reflet mat devant le pare-brise (lecture « nez d'appareil », pas « visage »)
-  S.add(H.patch({ z0: -20.1, z1: -18.87, a0: WS.a0 + 0.12, a1: WS.a1 - 0.12, off: 0.012, segZ: 4, segS: 6, metric: true }), K.hullDark);
-  // capot de verrière : ressaut peint derrière le pare-brise, essuie-glaces / lave-vitre
-  S.add(H.raised({ z0: -15.75, z1: -15.2, a0: WS.a0 - 0.06, a1: WS.a1 + 0.06, depth: 0.045, segZ: 2, segS: 16 }), K.service);
-  // joints explicites du nez laqué (H-3) : sous les vitrages latéraux, derrière le poste, menton
+  const FD = { depth: 0.14, base: -0.09 };
+  const segL = (z0, z1) => Math.max(2, Math.ceil((z1 - z0) / 0.2));
+  // seuil (ligne basse) : traverse du pare-brise puis ceinture le long des vitrages latéraux
+  fr(H.raised({ z0: GZ.b - 0.07, z1: GZ.b + 0.07, a0: GZ.ab - 0.03, a1: RX - GZ.ab + 0.03, ...FD, segZ: 1, segS: 20 }));
+  // ligne haute : traverse de pavillon puis gouttière des vitrages latéraux
+  fr(H.raised({ z0: GZ.t - 0.06, z1: GZ.t + 0.06, a0: GZ.at - 0.03, a1: RX - GZ.at + 0.03, ...FD, segZ: 1, segS: 14 }));
+  for (const m of [(f) => f, mir]) {
+    const c = (a) => m(() => a);
+    fr(H.strip({ z0: GZ.b, z1: GZ.b + GZ.L + 0.05, angle: c(GZ.ab), width: 0.12, ...FD, segZ: segL(GZ.b, GZ.b + GZ.L) }));
+    fr(H.strip({ z0: GZ.t, z1: GZ.t + GZ.L + 0.05, angle: c(GZ.at), width: 0.12, ...FD, segZ: segL(GZ.t, GZ.t + GZ.L) }));
+    // montants inclinés : avant (A, plus large), médian (B, fin), arrière (C)
+    fr(H.strip({ z0: GZ.b, z1: GZ.t, angle: m(aA), width: 0.17, ...FD, segZ: 14 }));
+    fr(H.strip({ z0: GZ.b + GZ.L / 2, z1: GZ.t + GZ.L / 2, angle: m(aB), width: 0.09, ...FD, segZ: 14 }));
+    fr(H.strip({ z0: GZ.b + GZ.L, z1: GZ.t + GZ.L, angle: m(aC), width: 0.14, ...FD, segZ: 14 }));
+  }
+  // joints explicites du nez laqué (H-3) : sous la ceinture vitrée, derrière le poste, ventre
   for (const s of [1, -1]) {
     const lo = s > 0 ? -WAIST + 0.04 : RX + 0.3, hi = s > 0 ? 0.3 : RX + WAIST - 0.04;
     S.add(H.band({ z: -16.6, width: 0.035, depth: 0.01, a0: lo, a1: hi, segS: 8 }), K.service);
   }
-  S.add(H.band({ z: -13.2, width: 0.035, depth: 0.01, a0: -WAIST + 0.04, a1: RX + WAIST - 0.04, segS: 40 }), K.service);
+  S.add(H.band({ z: -12.6, width: 0.035, depth: 0.01, a0: -WAIST + 0.04, a1: RX + WAIST - 0.04, segS: 40 }), K.service);
   for (const z of [-17.4, -14.6]) S.add(H.band({ z, width: 0.035, depth: 0.01, a0: RX + WAIST + 0.04, a1: 2 * RX - WAIST - 0.04, segS: 16 }), K.service);
+  // ceinture : la ligne basse de la verrière se prolonge en arête vive le long du flanc jusqu'au liston
+  for (const a of [GZ.ab, RX - GZ.ab]) S.add(H.strip({ z0: GZ.b + GZ.L + 0.05, z1: -9.0, angle: a, width: 0.05, depth: 0.025, segZ: 8 }), K.service);
 
   // ---------------------------------------------------------------- nervures, liston, trappes
   for (const z of [-8.6, 10.6]) S.add(H.band({ z, width: 0.3, depth: 0.03, a0: -WAIST + 0.06, a1: RX + WAIST - 0.06, segS: 64 }), K.hull);
@@ -446,22 +473,49 @@ function heronExterior(S, ctx) {
   { const g = planeDecal(2.3, 0.5, rTop.uv); g.translate(2.6, 6.45, zT + 0.012); decal(g); }
   for (const s of [-1, 1]) { S.parts(lightPod({ r: 0.07 }), M, [s * 3.9, 8.1, zT + 0.1], [Math.PI / 2, 0, 0]); }
 
-  // ---------------------------------------------------------------- nez : menton, capteurs, phares, RCS
+  // ---------------------------------------------------------------- nez : radôme, sondes, carène, capteurs, phares, RCS
   const belly = (z) => H.point(z, -RX / 2).p.y;
-  S.add(new THREE.SphereGeometry(0.3, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), K.black, [0, belly(-17.6) - 0.06, -17.6], [Math.PI, 0, 0]);
-  S.add(new THREE.CylinderGeometry(0.36, 0.4, 0.12, 20), K.mech, [0, belly(-17.6) - 0.02, -17.6]);
+  // radôme (composite clair, mat) et son joint ; la pointe porte la perche anémométrique, décalée à tribord
+  S.add(H.band({ z: ZR, width: 0.04, depth: 0.012, segS: 32 }), K.service);
+  {
+    const q = H.point(-20.9, 0.25), b = q.p.clone().addScaledVector(q.n, 0.02);
+    S.add(new THREE.CylinderGeometry(0.035, 0.06, 0.3, 10).rotateX(Math.PI / 2), K.mech, [b.x, b.y, b.z - 0.12]);
+    S.add(rodBetween(V(b.x, b.y, b.z - 0.25), V(b.x, b.y, b.z - 1.15), 0.016, 8), K.chrome);
+    S.add(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 8).rotateX(Math.PI / 2), K.hazard, [b.x, b.y, b.z - 0.9]);
+  }
+  // sondes d'incidence et de température (bâbord seulement : asymétrie fonctionnelle)
+  for (const [z, a, h] of [[-19.7, RX - 0.05, 0.16], [-18.9, RX + 0.25, 0.1]]) {
+    const q = onHull(H, z, a, 0, 0);
+    S.add(bevelBox(0.02, h, 0.12, 0.006), K.mech, q.p.clone().addScaledVector(q.n, h / 2).toArray(), q.rot);
+  }
+  // carène ventrale sous le nez (quille, couleur coque) et carénage du capteur optronique, décalé à bâbord
+  S.add(H.raised({ z0: -20.5, z1: -15.4, angle: -RX / 2, height: 0.3, depth: 0.1, segZ: 12, segS: 2 }), noseM);
+  S.add(H.raised({ z0: -15.4, z1: -15.1, angle: -RX / 2, height: 0.3, depth: 0.05, segZ: 1, segS: 2 }), K.service);
+  {
+    const z = -17.9, q = H.point(z, -RX / 2, -0.75), y = q.p.y;
+    S.add(new THREE.CylinderGeometry(0.26, 0.3, 0.1, 20), K.service, [q.p.x, y - 0.03, z]);
+    S.add(new THREE.SphereGeometry(0.2, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), K.mech, [q.p.x, y - 0.08, z], [Math.PI, 0, 0]);
+    S.add(new THREE.CircleGeometry(0.075, 14), K.black, [q.p.x, y - 0.08 - 0.169, z - 0.114], [Math.PI / 2 + 0.6, 0, 0], { cast: false });
+  }
+  // phares d'atterrissage encastrés de part et d'autre de la quille (visibles d'en dessous, éteints de face)
+  for (const s of [-1, 1]) {
+    const q0 = onHull(H, -18.7, -RX / 2, s * 0.5, 0.012), q1 = onHull(H, -18.7, -RX / 2, s * 0.5, 0.02);
+    S.add(new THREE.CircleGeometry(0.16, 16).rotateX(-Math.PI / 2), K.mech, q0.pos, q0.rot, { cast: false });
+    S.add(new THREE.CircleGeometry(0.12, 16).rotateX(-Math.PI / 2), K.lensWhite, q1.pos, q1.rot, { cast: false });
+  }
+  // trappe d'avionique (flanc bâbord du nez) : panneau rapporté, charnière, deux verrous
+  S.add(H.raised({ z0: -18.3, z1: -17.3, angle: RX + 0.02, height: 0.62, depth: 0.02, segZ: 2, segS: 3 }), noseM);
+  S.add(H.raised({ z0: -18.33, z1: -18.27, angle: RX + 0.02, height: 0.62, depth: 0.03, segZ: 1, segS: 3 }), K.service);
+  for (const z of [-18.05, -17.55]) { const q = onHull(H, z, RX - 0.22, 0, 0.03); S.add(bevelBox(0.12, 0.03, 0.05, 0.01), K.hazard, q.pos, q.rot); }
+  // prise de parc électrique (flanc tribord, sous la ceinture) : petite trappe
+  S.add(H.raised({ z0: -15.2, z1: -14.8, angle: -0.08, height: 0.32, depth: 0.02, segZ: 1, segS: 2 }), K.service);
   // support de menton (berceau d'arme) et carénage
   S.add(bevelBox(1.5, 0.22, 2.4, 0.07), K.service, [0, belly(-14.0) - 0.02, -14.0], [-0.17, 0, 0]);
   for (const s of [-1, 1]) S.add(bevelBox(0.12, 0.3, 1.9, 0.03), K.mech, [s * 0.5, belly(-14.0) - 0.12, -14.0], [-0.17, 0, 0]);
-  // phares d'atterrissage
+  // RCS avant (épaules du nez, sous la ceinture vitrée) et arrière (nacelles)
   for (const s of [-1, 1]) {
-    S.add(new THREE.CylinderGeometry(0.17, 0.21, 0.14, 16), K.mech, [s * 1.25, belly(-16.0) - 0.02, -16.0]);
-    S.add(new THREE.CircleGeometry(0.15, 16), K.lensWhite, [s * 1.25, belly(-16.0) - 0.095, -16.0], [Math.PI / 2, 0, 0], { cast: false });
-  }
-  // RCS avant (épaules du nez) et arrière (nacelles)
-  for (const s of [-1, 1]) {
-    const q = onHull(H, -14.9, s > 0 ? 0.55 : RX - 0.55, 0, 0.15);
-    S.parts(rcsBlock({ size: 0.42, dirs: ['+y', s > 0 ? '+x' : '-x', '-z', '+z'] }), M, q.pos, q.rot);
+    const q = onHull(H, -16.0, s > 0 ? 0.1 : RX - 0.1, 0, 0.15);
+    S.parts(rcsBlock({ size: 0.38, dirs: ['+y', s > 0 ? '+x' : '-x', '-z', '+z'] }), M, q.pos, q.rot);
     const q2 = onHull(H, -11.0, s > 0 ? -0.55 : RX + 0.55, 0, 0.15);
     S.parts(rcsBlock({ size: 0.38, dirs: ['+y', '-z', '+z'] }), M, q2.pos, q2.rot);
   }
@@ -1463,7 +1517,8 @@ function buildFaucon(ctx) {
     c.beginPath(); c.moveTo(0.56 * k, H); c.lineTo(0.62 * k, H); c.lineTo(0.44 * k, 0); c.lineTo(0.38 * k, 0); c.fill();
     d.text('31', 0.95, 0.1, 0.6, { color: '#2e3236', weight: 700, spacing: 0.02, fit: 1.62 });
   }));
-  const rUnit = L.region(2.4, 0.2, (d) => d.text('ESCADRILLE DE SÛRETÉ 12 · HALDEN-7', 0.02, 0.03, 0.15, { color: '#33373b', weight: 600, spacing: 0.06, fit: 2.35 }));
+  // petits marquages (< 0,2 m) : densité ×2-3 (res), sinon le trait antialiasé n'a qu'une couverture partielle
+  const rUnit = L.region(2.4, 0.2, (d) => d.text('ESCADRILLE DE SÛRETÉ 12 · HALDEN-7', 0.02, 0.03, 0.15, { color: '#2a2e32', weight: 700, spacing: 0.06, fit: 2.35 }), { res: 2 });
   const rTail = L.region(1.5, 0.6, worn(WA, (d) => {
     d.rect(0, 0.46, 1.5, 0.14, d.accent);
     d.text('FC-31', 0.04, 0.06, 0.34, { color: '#2e3236', weight: 700, spacing: 0.04, fit: 1.43 });
@@ -1472,15 +1527,19 @@ function buildFaucon(ctx) {
     const c = d.ctx, k = d.px;
     c.fillStyle = '#c9961c'; c.beginPath(); c.moveTo(0.02 * k, 0.28 * k); c.lineTo(0.3 * k, 0.28 * k); c.lineTo(0.16 * k, 0.03 * k); c.fill();
     d.text('SIÈGE ÉJECTABLE', 0.36, 0.06, 0.16, { color: '#26292c', weight: 700, fit: 1.61 });
-  });
-  const rWalk = L.region(1.6, 1.0, worn(WA, (d) => {
-    d.rect(0, 0, 0.05, 1.0, '#2a2d30'); d.rect(1.55, 0, 0.05, 1.0, '#2a2d30');
-    d.text('NE PAS MARCHER', 0.17, 0.42, 0.17, { color: '#2a2d30', weight: 700, fit: 1.40 });
-  }));
-  const rIntake = L.region(1.2, 0.26, (d) => { d.chevrons(0, 0, 1.2, 0.08, { pitch: 0.07 }); d.text('DANGER · ASPIRATION', 0.02, 0.1, 0.13, { color: '#2a2d30', weight: 700, fit: 1.15 }); });
-  const rFuel = L.region(1.0, 0.22, (d) => { d.rect(0, 0, 0.06, 0.22, '#c9961c'); d.text('CARBURANT · H2', 0.1, 0.04, 0.14, { color: '#2a2d30', weight: 700, fit: 0.87 }); });
-  const rBlast = L.region(1.6, 0.3, (d) => { d.chevrons(0, 0, 1.6, 0.08, { pitch: 0.07 }); d.text('DANGER · SOUFFLE', 0.02, 0.1, 0.15, { color: '#2a2d30', weight: 700, fit: 1.55 }); });
-  const rWeld = L.region(0.9, 0.18, (d) => d.text('INSP. 06/12 · RÉPARÉ', 0.02, 0.03, 0.12, { color: '#5a1a14', weight: 700, fit: 0.85 }));
+  }, { res: 2 });
+  // zone interdite d'extrados : cadre rouge d'escadrille (lisible même en incidence rasante, où la teinte porte
+  // plus loin que la valeur) et texte noir sur deux lignes de 0,24 m (au lieu d'une ligne de 0,15 m)
+  const rWalk = L.region(1.25, 1.1, worn(0.12, (d) => {
+    const R = '#8c160d', T = 0.075;
+    d.rect(0, 0, T, 1.1, R); d.rect(1.25 - T, 0, T, 1.1, R); d.rect(0, 0, 1.25, T, R); d.rect(0, 1.1 - T, 1.25, T, R);
+    d.text('NE PAS', 0.625, 0.58, 0.23, { color: '#0e0f10', weight: 800, align: 'center', spacing: 0.08, stroke: 0.014 });
+    d.text('MARCHER', 0.625, 0.22, 0.23, { color: '#0e0f10', weight: 800, align: 'center', spacing: 0.03, fit: 1.0, stroke: 0.014 });
+  }), { res: 3 });
+  const rIntake = L.region(1.2, 0.26, (d) => { d.chevrons(0, 0, 1.2, 0.08, { pitch: 0.07 }); d.text('DANGER · ASPIRATION', 0.02, 0.1, 0.13, { color: '#1e2124', weight: 700, fit: 1.15 }); }, { res: 2 });
+  const rFuel = L.region(1.0, 0.22, (d) => { d.rect(0, 0, 0.06, 0.22, '#c9961c'); d.text('CARBURANT · H2', 0.1, 0.04, 0.14, { color: '#1e2124', weight: 700, fit: 0.87 }); }, { res: 2 });
+  const rBlast = L.region(1.6, 0.3, (d) => { d.chevrons(0, 0, 1.6, 0.08, { pitch: 0.07 }); d.text('DANGER · SOUFFLE', 0.02, 0.1, 0.15, { color: '#1e2124', weight: 700, fit: 1.55 }); }, { res: 2 });
+  const rWeld = L.region(0.9, 0.18, (d) => d.text('INSP. 06/12 · RÉPARÉ', 0.02, 0.03, 0.12, { color: '#5a1a14', weight: 700, fit: 0.85 }), { res: 3 });
   // obturateur d'entrée d'air et flammes « RETIRER AVANT VOL » (régions surdimensionnées : texte net sur une petite pièce)
   const rCover = L.region(1.6, 0.3, (d) => d.text('RETIRER AVANT VOL', 0.8, 0.06, 0.2, { color: '#ece8de', weight: 700, align: 'center', spacing: 0.05, fit: 1.5 }));
   const rFlag = L.region(0.4, 2.4, (d) => {
@@ -1493,7 +1552,9 @@ function buildFaucon(ctx) {
   });
   const G = grimeRegions(L);
   L.build();
-  const LM = L.material();
+  // peinture de pochoir mate : le reflet d'environnement du plafond éclairé (+0,25 en linéaire sur tous les canaux)
+  // lavait les marquages sombres des surfaces supérieures (extrados, dos) au point de les confondre avec la coque
+  const LM = L.material({ rough: 0.92, env: 0.3 });
   const decal = (geo) => S.add(geo, LM, [0, 0, 0], null, { cast: false, receive: true });
 
   // ---------------------------------------------------------------- fuselage : nez effilé, poste, épine
@@ -1744,7 +1805,9 @@ function buildFaucon(ctx) {
     { const a0 = wp.at(0.05), a1 = wp.at(4.45); S.add(rodBetween(V(s * (WR + 0.05), WY + a0.y, a0.zle + 0.02), V(s * (WR + 4.45), WY + a1.y, a1.zle + 0.02), 0.02, 6), K.service); }
     // nervure de raidissage d'extrados, zone de passage (décalcomanie inclinée comme l'extrados)
     S.add(bevelBox(0.05, 0.03, 3.2, 0.01), K.service, [s * 2.55, wTop(2.55) + 0.012, 3.0], [0, 0, s * wSlope]);
-    { const g2 = planeDecal(1.6, 1.0, rWalk.uv); g2.rotateX(-Math.PI / 2); if (s < 0) g2.rotateY(Math.PI); g2.rotateZ(s * wSlope); g2.translate(s * 3.5, wTop(3.5) + 0.01, 3.55); decal(g2); }
+    // zone « NE PAS MARCHER » entre la nervure (x 2,55) et la cloison (x 4,0), qui la traversait ; même sens de
+    // lecture sur les deux ailes (depuis le bord de fuite, côté mécaniciens), pas de texte inversé à gauche
+    { const xc = 3.28, g2 = planeDecal(1.25, 1.1, rWalk.uv); g2.rotateX(-Math.PI / 2); g2.rotateZ(s * wSlope); g2.translate(s * xc, wTop(xc) + 0.01, 3.5); decal(g2); }
     // pod de canon sous l'aile : carénage, pylône, bague de fixation, canon, frein de bouche percé
     const gx = s * 3.1, gy = 1.96;
     const pod = skinHull([

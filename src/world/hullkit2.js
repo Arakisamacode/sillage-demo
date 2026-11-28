@@ -389,7 +389,7 @@ export function skinHull(stations, opts = {}) {
   hull.surf = surf;
   /**
    * Pièce conforme à la coque (décalcomanie, verrière, panneau rapporté).
-   * o : { z0, z1, angle (centre, rad) , height (m le long du contour) | a0,a1 (angles),
+   * o : { z0, z1, angle (centre, rad) , height (m le long du contour) | a0,a1 (angles ; constantes ou fonctions de z),
    *       off (décalage le long de la normale, 0.012), segZ, segS, uv:[u0,v0,u1,v1], flipU, flipV,
    *       readable (true : oriente u/v pour que le texte se lise depuis l'extérieur, `up` = [0,1,0]) }
    */
@@ -399,10 +399,12 @@ export function skinHull(stations, opts = {}) {
     const off = o.off ?? 0.012;
     const P = [], N = [], UV = [], SV = [];
     const [u0, v0, u1, v1] = o.uv ?? [0, 0, 1, 1];
+    // a0, a1, angle : constantes, ou fonctions de z (pièces à bords obliques : montants de verrière inclinés)
+    const fz = (v, z) => (typeof v === 'function' ? v(z) : v);
     const sRange = (z) => {
       const inf = infoAt(z);
-      if (o.a0 !== undefined) { const s0 = arcOfAngle(inf, o.a0); let s1 = arcOfAngle(inf, o.a1); if (s1 < s0) s1 += inf.Lt; return [s0, s1]; }
-      const sc = arcOfAngle(inf, o.angle ?? 0) + (o.shift ?? 0);
+      if (o.a0 !== undefined) { const s0 = arcOfAngle(inf, fz(o.a0, z)); let s1 = arcOfAngle(inf, fz(o.a1, z)); if (s1 < s0 - 1e-6) s1 += inf.Lt; return [s0, Math.max(s0, s1)]; }
+      const sc = arcOfAngle(inf, fz(o.angle ?? 0, z)) + (o.shift ?? 0);
       return [sc - o.height / 2, sc + o.height / 2];
     };
     // orientation lisible
@@ -1097,7 +1099,7 @@ export function wingPanel(o = {}) {
  *   S.add(geo, L.material(), …)   // après avoir déclaré toutes les régions
  *
  * Primitives de dessin (coordonnées en mètres, origine en BAS à gauche de la région) :
- *   d.rect(x, y, w, h, color) · d.stripe(y, h, color) · d.text(str, x, y, size, { color, align, weight, spacing, fit })
+ *   d.rect(x, y, w, h, color) · d.stripe(y, h, color) · d.text(str, x, y, size, { color, align, weight, spacing, fit, stroke })
  *   d.chevrons(x, y, w, h, { a, b, pitch, dir }) · d.wear(amount) · d.ctx / d.px (accès canvas brut)
  *   d.soot(cx, cy, r, { dir, len, spread, alpha, color }) : suie (dégradé radial, ou panache orienté si len > 0)
  *
@@ -1123,12 +1125,16 @@ export class LiveryAtlas {
 
   /**
    * Réserve une région wm × hm mètres ; draw(d) est appelé lors de la construction de la texture.
-   * opts (facultatif) : { wear } — usure de cette région (0 = aucune), à la place de l'usure globale.
+   * opts (facultatif) : { wear } — usure de cette région (0 = aucune), à la place de l'usure globale ;
+   *   { res } — multiplicateur de densité (2-3 pour les marquages réglementaires de moins de 0,2 m).
    */
   region(wm, hm, draw, opts = {}) {
-    let pw = Math.ceil(wm * this.ppm), ph = Math.ceil(hm * this.ppm);
-    let scale = 1;
-    if (pw > this.W - 4) { scale = (this.W - 4) / pw; pw = this.W - 4; ph = Math.ceil(ph * scale); }
+    // opts.res : densité de texels multipliée (petits marquages : traits d'au moins 2-3 texels, sinon le texte
+    // antialiasé n'a qu'une couverture partielle et devient un voile gris sur la coque)
+    const res = opts.res ?? 1;
+    let pw = Math.ceil(wm * this.ppm * res), ph = Math.ceil(hm * this.ppm * res);
+    let scale = res;
+    if (pw > this.W - 4) { const k = (this.W - 4) / pw; scale *= k; pw = this.W - 4; ph = Math.ceil(ph * k); }
     if (this.x + pw + 2 > this.W) { this.x = 0; this.y += this.rowH + 2; this.rowH = 0; }
     const r = { x: this.x + 1, y: this.y + 1, pw, ph, wm, hm, scale, draw, uv: null, wear: opts.wear, minText: Infinity };
     this.x += pw + 2; this.rowH = Math.max(this.rowH, ph);
@@ -1168,6 +1174,8 @@ export class LiveryAtlas {
             }
           }
           sx.fillText(str, x * k, Y(y) + size * k * 0.12);
+          // o.stroke (m) : contour de même couleur (graisse le pochoir ; traits lisibles de loin)
+          if (o.stroke) { sx.lineWidth = o.stroke * k; sx.strokeStyle = sx.fillStyle; sx.lineJoin = 'round'; sx.strokeText(str, x * k, Y(y) + size * k * 0.12); }
         },
         chevrons: (x, y, w, h, o = {}) => {
           sx.save();
@@ -1198,12 +1206,16 @@ export class LiveryAtlas {
     return t;
   }
 
-  /** matériau unique des décalcomanies (peinture mate, décalage de profondeur) — construit l'atlas */
+  /**
+   * matériau unique des décalcomanies (peinture mate, décalage de profondeur) — construit l'atlas.
+   * o : { rough (0.7), env (1 : intensité du reflet d'environnement ; < 1 pour qu'un marquage sombre sur une
+   *       surface tournée vers le plafond éclairé ne soit pas délavé par le reflet) }
+   */
   material(o = {}) {
     if (this._mat) return this._mat;
     if (!this.tex) this.build();
     this._mat = new THREE.MeshStandardMaterial({
-      map: this.tex, transparent: true, depthWrite: false, alphaTest: 0.02, roughness: o.rough ?? 0.7, metalness: 0,
+      map: this.tex, transparent: true, depthWrite: false, alphaTest: 0.02, roughness: o.rough ?? 0.7, metalness: 0, envMapIntensity: o.env ?? 1,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
     return this._mat;
