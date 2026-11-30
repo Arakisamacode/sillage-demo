@@ -93,6 +93,9 @@ export const SHOTS = {
   navette_door: { pos: [-17.6, 2.3, 4.6], look: [-17, 1.4, 11], fov: 60 },
   navette_nose: { pos: [-28, 2.8, 10], look: [-23, 2.7, 14], fov: 55 },
   navette_top: { pos: [-4, 10, 6], look: [-14, 3, 14], fov: 60 },
+  // plans rapprochés de la charte DA : verrière fumée et plaque d'épaule, propulseurs encastrés
+  navette_canopy: { pos: [-26.5, 5.6, 10.2], look: [-21.5, 4.2, 13.6], fov: 50 },
+  navette_engines: { pos: [1.2, 3.7, 16.6], look: [-3.8, 3.3, 14], fov: 50 },
   mulet_front: { pos: [4, 3.2, -38], look: [13.5, 5.5, -17], fov: 62 },
   mulet_side: { pos: [30.5, 2.0, 5], look: [12.5, 5.6, -15], fov: 68 },
   mulet_engines: { pos: [25, 2.4, 9], look: [15, 5.4, -5], fov: 62 },

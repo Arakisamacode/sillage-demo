@@ -1343,3 +1343,414 @@ export function planeDecal(w, h, uv) {
   g.userData.castShadow = false;
   return g;
 }
+
+// =====================================================================================================
+// CHARTE DA — langage « blindage superposé » de la flotte (charte visuelle : scratchpad/look/da/CHARTE.md)
+//
+// Grandes surfaces calmes en céramique, quelques plaques épaisses chanfreinées séparées de la peau par un
+// joint sombre, liserés fins sur les arêtes, propulseurs encastrés à anneaux émissifs, verre fumé affleurant.
+// Tout est au niveau du module (aucune fermeture conservée par les fonctions de build) et compatible avec
+// l'existant : les pièces sont des listes [{ geo, role }] à poser avec addParts / ShipCtx.parts, les matériaux
+// sont mis en cache par Materials.
+//
+//  FLEET                         → palette de référence (hex)
+//  ceramicMaterial(mats, c, o)   → céramique claire mate (panneaux lisses, joints très fins, usure faible)
+//  gunmetalMaterial(mats, c, o)  → gunmetal métallique sombre (plaques secondaires, ventres, carénages)
+//  fleetMaterials(mats, o)       → jeu complet par rôle : ceramic, gunmetal, recess, trim, signal, glass,
+//                                  glassWarm, ring, core (+ thrusters : setThrust(k) pour S.engines)
+//  thrusterMaterials(mats, o)    → anneaux / cœur émissifs des propulseurs encastrés, setThrust(0..1)
+//  armorPlate(o)                 → plaque plane chanfreinée posée en surcouche (repère local, normale +Z)
+//  hullArmorPlate(hull, o)       → plaque qui épouse une coque skinHull (chanfrein, coins coupés, biseau,
+//                                  joint sombre, liseré optionnel sur une arête)
+//  hullInlay(hull, o)            → panneau plat conforme au même contour (verre fumé affleurant, joint, aplat)
+//  edgeTrim(points, normals, o)  → liseré fin (ruban en léger relief) le long d'une polyligne
+//  hullTrim(hull, o)             → liseré conforme à une coque skinHull, le long de Z
+//  recessedThruster(o)           → propulseur encastré : carter facetté, cavité sombre, 2-3 anneaux émissifs
+// =====================================================================================================
+
+/** palette de la flotte (cf. CHARTE.md §1) */
+export const FLEET = {
+  ceramic: 0xc9ccc8, ceramicWarm: 0xd6d4cc, ceramicCool: 0xb8bdbf,
+  gunmetal: 0x3a3f44, recess: 0x15181b,
+  trim: 0xe0662a, trimRed: 0xc8322b,
+  thrust: 0x4fe0d2, signal: 0xffb347, navRed: 0xff3b30, navGreen: 0x3be07a,
+  glass: 0x0e1418,
+};
+
+/**
+ * Céramique claire : panneaux laqués lisses (kind 'smooth' : joints très fins, pas de rivets), mate,
+ * peu salie. UV métriques (géométries hullkit2). o : { wear (0.6), uv (1), floor (0.35), albedoMax (0.74), key }
+ */
+export function ceramicMaterial(mats, color = FLEET.ceramic, o = {}) {
+  const wear = o.wear ?? 0.6;
+  const m = mats.paint(capAlbedo(color, o.albedoMax ?? 0.74), {
+    kind: 'smooth', uv: o.uv ?? 1, grime: 0.45 * wear, scratch: 0.35 * wear, rust: 0, floor: o.floor ?? 0.35, ns: 0.45,
+    k: 'ceramic' + (o.key ?? ''),
+  });
+  return finishPaint(m, { rough: 0.55, top: 0.18 });
+}
+
+/** Gunmetal : métal sombre satiné, rayures sur les arêtes. o : { wear (0.8), rough (0.38), metal (0.85) } */
+export function gunmetalMaterial(mats, color = FLEET.gunmetal, o = {}) {
+  const wear = o.wear ?? 0.8;
+  return mats.smooth(color, o.rough ?? 0.38, o.metal ?? 0.85, { grime: 0.5 * wear, scratch: 0.9 * wear, rust: 0, floor: o.floor ?? 0.3 });
+}
+
+/** liseré semi-émissif (peinture réfléchissante : lisible dans l'ombre, pas un néon) */
+function trimMaterial(mats, color, k) {
+  const key = 'fleet_trim' + color + '_' + k;
+  if (mats.cache[key]) return mats.cache[key];
+  const c = new THREE.Color(color);
+  const m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, metalness: 0.1, emissive: c.clone(), emissiveIntensity: k });
+  return (mats.cache[key] = m);
+}
+
+/** verre fumé affleurant (même verre que canopyGlass ; `warm` : lueur chaude de cabine derrière la teinte) */
+function fleetGlass(mats, warm = 0) {
+  if (!warm) return canopyGlass(mats);
+  const key = 'fleet_glass_warm' + warm;
+  if (mats.cache[key]) return mats.cache[key];
+  const m = canopyGlass(mats).clone();
+  m.emissive = new THREE.Color(0x3a2612).multiplyScalar(warm);
+  return (mats.cache[key] = m);
+}
+
+/**
+ * Matériaux des propulseurs encastrés (partagés par vaisseau : un appel de rendu par rôle).
+ * o : { glow (FLEET.thrust), idle (0.35 : intensité au repos), key }
+ * Renvoie { ring, core, setThrust(k) } — même contrat que nozzleMaterials (S.engines.setThrust).
+ */
+export function thrusterMaterials(mats, o = {}) {
+  const key = 'fleet_thruster_' + (o.key ?? '') + (o.glow ?? FLEET.thrust);
+  if (mats.cache[key]) return mats.cache[key];
+  const glowCol = new THREE.Color(o.glow ?? FLEET.thrust);
+  const set = {
+    ring: new THREE.MeshBasicMaterial({ color: glowCol.clone(), toneMapped: true }),
+    core: new THREE.MeshBasicMaterial({ color: glowCol.clone(), toneMapped: true }),
+    thrust: 0,
+    setThrust(k) {
+      this.thrust = k;
+      const idle = o.idle ?? 0.35, e = idle + (1 - idle) * k;
+      this.ring.color.copy(glowCol).multiplyScalar(0.6 + e * 6);
+      this.core.color.copy(glowCol).multiplyScalar(0.08 + e * e * 5);
+    },
+  };
+  set.setThrust(0);
+  return (mats.cache[key] = set);
+}
+
+/**
+ * Jeu de matériaux de la charte, par rôle (à passer à addParts / ShipCtx.parts).
+ * o : { ceramic (FLEET.ceramic), gunmetal, trim (FLEET.trim), trimGlow (0.6), glow (FLEET.thrust), warm (0 : lueur
+ *       de cabine derrière le verre), wear (1), key }
+ * Rôles : ceramic, gunmetal, housing (= gunmetal), recess, trim, signal, glass, glassWarm, plate (= ceramic), ring, core ; `thrusters`
+ * est l'objet de thrusterMaterials (S.engines).
+ */
+export function fleetMaterials(mats, o = {}) {
+  const wear = o.wear ?? 1, key = o.key ?? '';
+  const ceramic = ceramicMaterial(mats, o.ceramic ?? FLEET.ceramic, { wear: 0.6 * wear, key });
+  const thrusters = thrusterMaterials(mats, { glow: o.glow ?? FLEET.thrust, key });
+  return {
+    ceramic, plate: ceramic,
+    gunmetal: gunmetalMaterial(mats, o.gunmetal ?? FLEET.gunmetal, { wear: 0.8 * wear }),
+    housing: gunmetalMaterial(mats, o.gunmetal ?? FLEET.gunmetal, { wear: 0.8 * wear }),
+    recess: mats.smooth(FLEET.recess, 0.8, 0.3, { grime: 0.2, scratch: 0, rust: 0, floor: 0 }),
+    trim: trimMaterial(mats, o.trim ?? FLEET.trim, o.trimGlow ?? 0.6),
+    signal: mats.emissive(FLEET.signal, 4),
+    glass: fleetGlass(mats, 0),
+    glassWarm: fleetGlass(mats, o.warm ?? 1),
+    ring: thrusters.ring, core: thrusters.core, thrusters,
+  };
+}
+
+// ------------------------------------------------------------------------------- plaques de blindage
+
+/** décalage d'un polygone convexe CCW (d > 0 : vers l'extérieur) — intersection des arêtes décalées */
+function offsetPoly(pts, d) {
+  const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n];
+    const e0 = [p1[0] - p0[0], p1[1] - p0[1]], e1 = [p2[0] - p1[0], p2[1] - p1[1]];
+    const l0 = Math.hypot(...e0) || 1, l1 = Math.hypot(...e1) || 1;
+    const n0 = [e0[1] / l0, -e0[0] / l0], n1 = [e1[1] / l1, -e1[0] / l1]; // normales extérieures (CCW)
+    const bx = n0[0] + n1[0], by = n0[1] + n1[1], bl = Math.hypot(bx, by) || 1;
+    const k = d / Math.max(0.35, (bx / bl) * n0[0] + (by / bl) * n0[1]);
+    out.push([p1[0] + (bx / bl) * k, p1[1] + (by / bl) * k]);
+  }
+  return out;
+}
+
+/** contour de plaque : rectangle w × h centré, coins coupés (cut : nombre ou [bg, bd, hd, hg]), skew (décalage x du haut) */
+function plateOutline(o) {
+  if (o.points) return o.points;
+  const w = o.w ?? 1, h = o.h ?? 1, sk = o.skew ?? 0;
+  const c = Array.isArray(o.cut) ? o.cut : [o.cut ?? 0.12, o.cut ?? 0.12, o.cut ?? 0.12, o.cut ?? 0.12];
+  const X = w / 2, Y = h / 2, pts = [];
+  const corner = (x, y, cc, dx1, dy1, dx2, dy2) => { if (cc > 1e-4) { pts.push([x + dx1 * cc, y + dy1 * cc]); pts.push([x + dx2 * cc, y + dy2 * cc]); } else pts.push([x, y]); };
+  corner(-X, -Y, c[0], 0, 1, 1, 0);
+  corner(X, -Y, c[1], -1, 0, 0, 1);
+  corner(X + sk, Y, c[2], 0, -1, -1, 0);
+  corner(-X + sk, Y, c[3], 1, 0, 0, -1);
+  return pts;
+}
+
+/**
+ * Plaque de blindage plane, en surcouche (repère local : plaque dans le plan XY, dessous en z = 0, épaisseur
+ * vers +Z ; à orienter avec pos/rot de addParts pour que +Z sorte de la coque).
+ * o : { w (1), h (1), t (épaisseur 0.08), b (chanfrein, 0.35·t), cut (coins coupés 0.12 ou [4]), skew (0),
+ *       points (contour CCW [[x,y]…] à la place de w/h/cut), gap (joint sombre 0.04), tex (1) }
+ * Renvoie [{ geo, role: 'plate' }, { geo, role: 'recess' }] : la plaque chanfreinée et l'ombre de retrait
+ * (aplat sombre débordant de `gap` sous la plaque : le joint visible tout autour).
+ */
+export function armorPlate(o = {}) {
+  const t = o.t ?? 0.08, b = Math.min(o.b ?? t * 0.35, t * 0.45), gap = o.gap ?? 0.04;
+  const out = plateOutline(o);
+  const inner = offsetPoly(out, -b);
+  const shape = new THREE.Shape(inner.map(([x, y]) => new THREE.Vector2(x, y)));
+  let g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.001, t - 2 * b), bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1, curveSegments: 1 });
+  g.translate(0, 0, b);
+  g = g.toNonIndexed(); g.computeVertexNormals(); projUV(g, o.tex ?? 1);
+  const rs = new THREE.Shape(offsetPoly(out, gap).map(([x, y]) => new THREE.Vector2(x, y)));
+  const r = new THREE.ShapeGeometry(rs, 1); r.translate(0, 0, 0.003);
+  const small = Math.hypot(o.w ?? 1, o.h ?? 1) < 1.2;
+  if (small) noShadow(g);
+  return [{ geo: g, role: 'plate' }, { geo: noShadow(r), role: 'recess' }];
+}
+
+/**
+ * Plaque de blindage conforme à une coque skinHull : grille qui suit la courbure, dessus en retrait de `b`
+ * (chanfrein à ~45°), flancs plats, coins coupés, bords biseautés, joint sombre autour.
+ * Repère du contour : z (le long du vaisseau) × s (mètres le long du contour, relatifs à l'angle polaire `angle`).
+ * o : { z0, z1, angle, s0, s1 (bornes en s ; ou height centré sur angle), t (0.07), b (0.4·t), base (0),
+ *       cut (0.15) | cuts [c(z0,s0), c(z0,s1), c(z1,s0), c(z1,s1)] (coins coupés à 45°, en m),
+ *       taper { lo: [d0, d1], hi: [d0, d1] } (décalage des bords s0 / s1 en z0 et z1 : plaque en coin),
+ *       gap (joint sombre 0.04 ; 0 = aucun), segZ, segS, tex (1),
+ *       trim ('lo' | 'hi' | 'z0' | 'z1' | liste) : liseré sur l'arête haute de ce bord, trimWidth (0.03) }
+ * Renvoie [{ geo, role: 'plate' }, { geo, role: 'recess' }, ({ geo, role: 'trim' })].
+ */
+export function hullArmorPlate(hull, o) {
+  const { plan, T, M, ang, L, wMax } = plateLayout(o);
+  const t = o.t ?? 0.07, b = Math.min(o.b ?? t * 0.4, L * 0.2), base = o.base ?? 0, gap = o.gap ?? 0.04, tex = o.tex ?? 1;
+  // grilles : dessous (contour complet), dessus (contour rentré de b), joint (contour élargi de gap)
+  const bot = plateGrid(hull, ang, plan, T, M, 0, base);
+  const top = plateGrid(hull, ang, plan, T, M, b, base + t);
+  const topG = gridGeo(top, T.length, M, tex);
+  const walls = loopWalls(bot, top, T.length, M, tex);
+  fixOutward(walls, topG);
+  const plate = mergeGeometries([topG.toNonIndexed(), walls], false);
+  if (Math.hypot(L, wMax) < 1.2) noShadow(plate);
+  const parts = [{ geo: plate, role: 'plate' }];
+  if (gap > 0) parts.push({ geo: noShadow(gridGeo(plateGrid(hull, ang, plan, T, M, -gap, base + 0.004), T.length, M, tex)), role: 'recess' });
+  // liseré : sur l'arête du dessus (côté chanfrein), légèrement rentré
+  const tw = o.trimWidth ?? 0.03;
+  for (const side of [].concat(o.trim ?? [])) {
+    const ids = edgeIds(side, T.length, M);
+    const P = ids.map((k) => top.P[k]), N = ids.map((k) => top.N[k]);
+    const inward = side === 'lo' || side === 'z0' ? 1 : -1;
+    // rentre le liseré de sa demi-largeur vers l'intérieur de la plaque
+    const Q = P.map((p, i) => { const k = ids[i], o2 = side === 'lo' || side === 'hi' ? k + inward : k + inward * (M + 1); return p.clone().lerp(top.P[o2], Math.min(0.5, (tw * 0.7) / Math.max(1e-3, p.distanceTo(top.P[o2])))); });
+    parts.push({ geo: edgeTrim(Q, N, { width: tw, h: 0.004, lift: 0.002 }), role: 'trim' });
+  }
+  return parts;
+}
+
+/**
+ * Panneau plat conforme (même contour que hullArmorPlate : coins coupés, biseau) posé à `off` de la peau :
+ * verre fumé affleurant, joint sombre, aplat. o : options de hullArmorPlate + off (0.012), grow (élargit le
+ * contour de `grow` m : joint autour d'une verrière). Renvoie une BufferGeometry sans ombre portée.
+ */
+export function hullInlay(hull, o) {
+  const { plan, T, M, ang } = plateLayout(o);
+  return noShadow(gridGeo(plateGrid(hull, ang, plan, T, M, -(o.grow ?? 0), o.off ?? 0.012), T.length, M, o.tex ?? 1));
+}
+
+/** contour et grille d'une plaque conforme (rangées sur les plis des coins coupés) */
+function plateLayout(o) {
+  const z0 = o.z0, z1 = o.z1, L = z1 - z0, ang = o.angle ?? 0;
+  const s0 = o.s0 ?? -(o.height ?? 1) / 2 + (o.shift ?? 0), s1 = o.s1 ?? (o.height ?? 1) / 2 + (o.shift ?? 0);
+  const cs = o.cuts ?? [o.cut ?? 0.15, o.cut ?? 0.15, o.cut ?? 0.15, o.cut ?? 0.15];
+  const tl = o.taper?.lo ?? [0, 0], th = o.taper?.hi ?? [0, 0];
+  const plan = { z0, z1, L, s0, s1, cs, tl, th };
+  const ts = new Set([0, 1]);
+  const nz = o.segZ ?? Math.max(2, Math.ceil(L / 0.6));
+  for (let j = 1; j < nz; j++) ts.add(+(j / nz).toFixed(5));
+  for (const c of [cs[0], cs[1]]) if (c > 0 && c < L) ts.add(+(c / L).toFixed(5));
+  for (const c of [cs[2], cs[3]]) if (c > 0 && c < L) ts.add(+(1 - c / L).toFixed(5));
+  const T = [...ts].sort((a, b) => a - b);
+  const wMax = s1 - s0 + Math.abs(th[0] - tl[0]) + Math.abs(th[1] - tl[1]);
+  const M = o.segS ?? Math.max(2, Math.ceil(wMax / 0.35));
+  return { plan, T, M, ang, L, wMax };
+}
+
+/** bornes s du contour de plaque à la fraction u (0..1 le long de z), rentrées de `ins` (négatif : élargies) */
+function plateSpan(pl, u, ins) {
+  const dz0 = u * pl.L, dz1 = (1 - u) * pl.L;
+  const lo = pl.s0 + pl.tl[0] + (pl.tl[1] - pl.tl[0]) * u + Math.max(0, pl.cs[0] - dz0, pl.cs[2] - dz1);
+  const hi = pl.s1 + pl.th[0] + (pl.th[1] - pl.th[0]) * u - Math.max(0, pl.cs[1] - dz0, pl.cs[3] - dz1);
+  return [lo + ins, Math.max(lo + ins + 1e-3, hi - ins)];
+}
+
+/** grille de points de surface (dessus ou dessous d'une plaque) : P, N, Z, S (coordonnées métriques) */
+function plateGrid(hull, ang, pl, T, M, ins, off) {
+  const P = [], N = [], UV = [];
+  const zA = pl.z0 + ins, zB = pl.z1 - ins;
+  for (const u of T) {
+    const z = zA + (zB - zA) * u, [lo, hi] = plateSpan(pl, u, ins);
+    for (let i = 0; i <= M; i++) {
+      const s = lo + (hi - lo) * (i / M), q = hull.point(z, ang, s);
+      P.push(q.p.clone().addScaledVector(q.n, off)); N.push(q.n.clone()); UV.push(z, q.s);
+    }
+  }
+  return { P, N, UV };
+}
+
+/** géométrie indexée d'une grille (faces vers l'extérieur de la coque, comme hull.patch) */
+function gridGeo(gr, rows, M, tex) {
+  const pos = [], nrm = [], uv = [], idx = [], cs = M + 1;
+  gr.P.forEach((p, k) => { pos.push(p.x, p.y, p.z); nrm.push(gr.N[k].x, gr.N[k].y, gr.N[k].z); uv.push(gr.UV[2 * k] / tex, gr.UV[2 * k + 1] / tex); });
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < M; i++) { const a = j * cs + i, b = a + 1, c = a + cs, d = c + 1; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+/** indices du bord d'une grille (rows × M+1) : 'lo' (i = 0), 'hi' (i = M), 'z0' (j = 0), 'z1' (dernière rangée) */
+function edgeIds(side, rows, M) {
+  const cs = M + 1, ids = [];
+  if (side === 'lo' || side === 'hi') for (let j = 0; j < rows; j++) ids.push(j * cs + (side === 'hi' ? M : 0));
+  else for (let i = 0; i <= M; i++) ids.push((side === 'z1' ? rows - 1 : 0) * cs + i);
+  return ids;
+}
+
+/** flancs chanfreinés entre le contour du dessous et celui du dessus (non indexé, faces orientées ensuite) */
+function loopWalls(bot, top, rows, M, tex) {
+  const cs = M + 1, loop = [];
+  for (let i = 0; i <= M; i++) loop.push(i);
+  for (let j = 1; j < rows; j++) loop.push(j * cs + M);
+  for (let i = M - 1; i >= 0; i--) loop.push((rows - 1) * cs + i);
+  for (let j = rows - 2; j >= 0; j--) loop.push(j * cs);
+  const pos = [], uv = [];
+  let acc = 0;
+  for (let k = 0; k < loop.length - 1; k++) {
+    const A0 = bot.P[loop[k]], B0 = bot.P[loop[k + 1]], A1 = top.P[loop[k]], B1 = top.P[loop[k + 1]];
+    const l = A0.distanceTo(B0), h = A0.distanceTo(A1);
+    pos.push(...A0.toArray(), ...A1.toArray(), ...B0.toArray(), ...B0.toArray(), ...A1.toArray(), ...B1.toArray());
+    uv.push(acc / tex, 0, acc / tex, h / tex, (acc + l) / tex, 0, (acc + l) / tex, 0, acc / tex, h / tex, (acc + l) / tex, h / tex);
+    acc += l;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+// ----------------------------------------------------------------------------------------- liserés
+
+/**
+ * Liseré fin le long d'une polyligne : barre plate de section width × h, posée à `lift` au-dessus de la
+ * surface (normales `normals`, une par point). o : { width (0.03), h (0.006), lift (0.002) }
+ * Renvoie une BufferGeometry non indexée, sans ombre portée.
+ */
+export function edgeTrim(points, normals, o = {}) {
+  const w = (o.width ?? 0.03) / 2, h = o.h ?? 0.006, lift = o.lift ?? 0.002, n = points.length;
+  const L = [], R = [], LT = [], RT = [];
+  const tng = V3(), side = V3();
+  for (let k = 0; k < n; k++) {
+    tng.copy(points[Math.min(n - 1, k + 1)]).sub(points[Math.max(0, k - 1)]).normalize();
+    const nn = normals[k];
+    side.crossVectors(nn, tng).normalize();
+    const base = points[k].clone().addScaledVector(nn, lift);
+    L.push(base.clone().addScaledVector(side, -w)); R.push(base.clone().addScaledVector(side, w));
+    LT.push(L[k].clone().addScaledVector(nn, h)); RT.push(R[k].clone().addScaledVector(nn, h));
+  }
+  const pos = [], uv = [];
+  const quad = (A, B, C, D, u0, u1) => { pos.push(...A.toArray(), ...B.toArray(), ...C.toArray(), ...C.toArray(), ...B.toArray(), ...D.toArray()); uv.push(u0, 0, u0, 1, u1, 0, u1, 0, u0, 1, u1, 1); };
+  let acc = 0;
+  for (let k = 0; k < n - 1; k++) {
+    const l = points[k].distanceTo(points[k + 1]);
+    quad(LT[k], RT[k], LT[k + 1], RT[k + 1], acc, acc + l);   // dessus
+    quad(L[k], LT[k], L[k + 1], LT[k + 1], acc, acc + l);     // flanc gauche
+    quad(RT[k], R[k], RT[k + 1], R[k + 1], acc, acc + l);     // flanc droit
+    acc += l;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  // orientation : chaque face vers l'extérieur de la surface (normale moyenne)
+  const p = g.attributes.position, A = V3(), B = V3(), C = V3(), fn = V3(), nAvg = V3();
+  for (const nn of normals) nAvg.add(nn);
+  nAvg.normalize();
+  for (let i = 0; i < p.count; i += 3) {
+    A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1); C.fromBufferAttribute(p, i + 2);
+    fn.crossVectors(B.clone().sub(A), C.clone().sub(A));
+    if (fn.dot(nAvg) < -1e-9) { for (let k = 0; k < 3; k++) { const t = p.array[(i + 1) * 3 + k]; p.array[(i + 1) * 3 + k] = p.array[(i + 2) * 3 + k]; p.array[(i + 2) * 3 + k] = t; } }
+  }
+  g.computeVertexNormals();
+  return noShadow(g);
+}
+
+/**
+ * Liseré conforme à une coque skinHull, de z0 à z1 à l'angle polaire `angle`, décalé de `shift` mètres le
+ * long du contour (nombre ou fonction de z). o : { z0, z1, angle, shift (0), width (0.03), h (0.006),
+ * off (0.004), seg (≈ 1 point / 0,4 m) }
+ */
+export function hullTrim(hull, o) {
+  const seg = o.seg ?? Math.max(2, Math.ceil(Math.abs(o.z1 - o.z0) / 0.4));
+  const P = [], N = [];
+  for (let k = 0; k <= seg; k++) {
+    const z = o.z0 + (o.z1 - o.z0) * (k / seg);
+    const sh = typeof o.shift === 'function' ? o.shift(z) : o.shift ?? 0;
+    const q = hull.point(z, o.angle ?? 0, sh);
+    P.push(q.p.clone().addScaledVector(q.n, o.off ?? 0.004)); N.push(q.n.clone());
+  }
+  return edgeTrim(P, N, { width: o.width ?? 0.03, h: o.h ?? 0.006, lift: 0 });
+}
+
+// --------------------------------------------------------------------------- propulseurs encastrés
+
+/**
+ * Propulseur encastré (axe +Z : face avant de la coque en z = 0, la cavité s'enfonce vers -Z).
+ * Carter facetté (gunmetal), cavité sombre légèrement conique, 2 à 3 anneaux émissifs concentriques à des
+ * profondeurs croissantes, cœur faiblement lumineux et quatre aubes au fond (greebles dans le creux).
+ * o : { r (rayon de cavité 0.4), depth (0.4), rim (largeur du carter 0.08), proud (saillie du carter 0.04),
+ *       sides (8 : facettes du carter), rings (3), ringW (0.022), vanes (4), seg (32) }
+ * Rôles : housing, recess, ring, core (cf. fleetMaterials / thrusterMaterials).
+ */
+export function recessedThruster(o = {}) {
+  const r = o.r ?? 0.4, D = o.depth ?? 0.4, rim = o.rim ?? 0.08, pr = o.proud ?? 0.04, sides = o.sides ?? 8;
+  const seg = segOf(o.seg ?? 32, 16), taper = 0.88, fac = Math.cos(Math.PI / sides);
+  const V2 = (x, y) => new THREE.Vector2(x, y);
+  const lathe = (pts, n) => { const g = new THREE.LatheGeometry(pts, n, Math.PI / n); g.rotateX(Math.PI / 2); return g; };
+  const R = (r + rim) / fac;
+  const parts = [];
+  // carter : jupe, chanfrein, face avant, lèvre intérieure (profil montant → faces extérieures)
+  parts.push({ geo: lathe([V2(R, -0.08), V2(R, 0), V2(R - rim * 0.45, pr), V2(r / fac + 0.012, pr), V2(r / fac, 0)], sides), role: 'housing' });
+  // cavité : paroi facettée rentrante (profil descendant → faces vers l'axe) et fond
+  parts.push({ geo: lathe([V2(r / fac, 0), V2((r * taper) / fac, -D)], sides), role: 'recess' });
+  const back = new THREE.CircleGeometry((r * taper) / fac, sides, Math.PI / sides); back.translate(0, 0, -D);
+  parts.push({ geo: back, role: 'recess' });
+  // anneaux émissifs (disques annulaires face +Z), de plus en plus petits vers le fond
+  const nR = o.rings ?? 3, rw = o.ringW ?? 0.022;
+  for (let k = 0; k < nR; k++) {
+    const f = (k + 0.6) / (nR + 0.2), z = -D * f, rad = r * (1 - (1 - taper) * f) * 0.96;
+    const ring = new THREE.RingGeometry(rad - rw, rad, seg, 1); ring.translate(0, 0, z + 0.002);
+    parts.push({ geo: ring, role: 'ring' });
+  }
+  const core = new THREE.CircleGeometry(r * 0.32, seg); core.translate(0, 0, -D + 0.006);
+  parts.push({ geo: core, role: 'core' });
+  // aubes radiales au fond (greebles dans le creux)
+  const nv = o.vanes ?? 4;
+  for (let k = 0; k < nv; k++) {
+    const a = (k / nv) * TAU + Math.PI / 4, len = r * taper * 0.62;
+    const v = new THREE.BoxGeometry(len, 0.025, D * 0.18);
+    v.translate(r * 0.34 + len / 2, 0, -D + D * 0.09 + 0.004); v.rotateZ(a);
+    parts.push({ geo: v, role: 'housing' });
+  }
+  for (const p of parts) noShadow(p.geo);
+  return parts;
+}
