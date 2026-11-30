@@ -9,6 +9,10 @@ import {
 } from './hullkit2.js';
 import { PADS } from './layout.js';
 import { paintedText, decalMaterial, FONT } from './signage.js';
+import { interiorKit, ZONE, cladWall, consoleDesk, shellSeat, floorLine, chamferPanel, DESK_LOW } from './interiorkit.js';
+
+// Nouveau langage d'intérieur (prototype : poste de pilotage du Héron). `?oldint=1` rétablit l'ancien.
+const NEW_INT = typeof location === 'undefined' || !/[?&]oldint=1/.test(location.search);
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Quatre vaisseaux originaux, modélisés en code :
@@ -691,6 +695,31 @@ function heronExterior(S, ctx) {
   S.gear = { group: gearGroup, legs, doors, chocks, k: 1, travel: 1.5 };
 }
 
+/**
+ * Poste de pilotage du Héron, nouveau langage (prototype) : pupitres bas à profil continu (la vue sous la verrière
+ * reste dégagée), sièges coque, îlot de navigation à plateau-écran et holo, soubassements habillés, sol composite
+ * à liserés. Les repères d'interaction (siège, sortie, déclencheur) et les collisions ne changent pas.
+ */
+function heronCockpit(S, ctx, bf, hw) {
+  const K = interiorKit(ctx.mats), acc = ZONE.commandement, B = S.B, P = S.M;
+  const at = (x, y, z, rx = 0, ry = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+  S.box(hw * 2 - 0.62, 0.02, 7.4, K.floor, [0, bf + 0.012, -12.6], null, { cast: false });
+  floorLine(B, K, [-hw + 0.5, -9.15], [hw - 0.5, -9.15], bf, acc, P);
+  for (const x of [-1.1, 1.1]) {
+    consoleDesk(B, K, x, bf, -14.0, 0, 1.25, acc, x < 0 ? ['nav', 'sys'] : ['sys', 'comms'], P, DESK_LOW, false);
+    shellSeat(B, K, x, bf, -12.6, Math.PI, x < 0 ? K.gunmetal : K.ceramicWarm, P);
+    // mini-manche sur l'accoudoir droit
+    B.add(new THREE.CylinderGeometry(0.025, 0.03, 0.2, 8), K.graphite, at(x - 0.31, bf + 0.8, -12.62), { cast: false, parent: P });
+    floorLine(B, K, [x, -11.3], [x, -13.3], bf, acc, P);
+  }
+  // îlot de navigation (même emprise que l'ancien socle) : bloc chanfreiné, plateau-écran, holo discret
+  B.add(chamferPanel(2.4, 0.86, 0.56, 0.14), K.graphite, at(0, bf + 0.43, -10.68), { cast: false, parent: P });
+  B.add(new THREE.PlaneGeometry(1.9, 0.42), K.screen('map', acc, 1.1), at(0, bf + 0.875, -10.4, -Math.PI / 2), { cast: false, parent: P });
+  B.add(new THREE.PlaneGeometry(1.2, 0.5), K.holo('nav', acc, 0.6), at(0, bf + 1.25, -10.4, -0.2), { cast: false, parent: P });
+  // soubassements latéraux habillés (sous la verrière)
+  for (const sx of [-1, 1]) cladWall(B, { K, axis: 'z', at: sx * (hw - 0.31), n: -sx, a0: -16.2, a1: -9.05, y: bf, h: 0.9, accent: acc, low: true, parent: P });
+}
+
 function buildHeron(ctx) {
   const pad = PADS.p2;
   const c0 = ctx.builder.colliders.length;
@@ -834,7 +863,8 @@ function buildHeron(ctx) {
   const bf = upY + 0.25;
   S.box(hw * 2 - 0.6, 0.2, 7.5, floorUp, [0, bf - 0.1, -12.6], null, { tex: 2 });
   S.box(hw * 2 - 0.6, 0.25, 0.15, wallDark, [0, upY + 0.12, -8.9], null, { cast: false });
-  for (const x of [-1.1, 1.1]) {
+  if (NEW_INT) heronCockpit(S, ctx, bf, hw);
+  else for (const x of [-1.1, 1.1]) {
     const seat = mats.plastic(0x222426, 0.7);
     S.box(0.62, 0.15, 0.62, seat, [x, bf + 0.48, -12.6]);
     S.box(0.62, 1.0, 0.16, seat, [x, bf + 1.0, -12.25], [-0.15, 0, 0]);
@@ -845,8 +875,10 @@ function buildHeron(ctx) {
     S.box(0.4, 0.28, 0.02, mats.emissive(0xffa040, 1.8), [x + 0.25, bf + 0.9, -14.08], [-0.65, 0, 0], { cast: false });
     S.cyl(0.03, 0.03, 0.35, metal, [x + 0.35, bf + 0.68, -13.2], [0.2, 0, 0], { seg: 6 });
   }
-  S.box(2.4, 0.9, 0.6, wallDark, [0, bf + 0.45, -10.4]);
-  S.box(1.6, 0.03, 0.4, mats.emissive(0x66d0ff, 0.25), [0, bf + 0.92, -10.4], null, { cast: false });
+  if (!NEW_INT) {
+    S.box(2.4, 0.9, 0.6, wallDark, [0, bf + 0.45, -10.4]);
+    S.box(1.6, 0.03, 0.4, mats.emissive(0x66d0ff, 0.25), [0, bf + 0.92, -10.4], null, { cast: false });
+  }
   // rampe arrière (soute)
   const rampLen = Math.hypot(fy, 4.6), rAng = Math.atan2(fy, 4.6);
   // rampe mobile : pivot à la charnière (haut de la rampe), relevée en vol

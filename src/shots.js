@@ -72,6 +72,8 @@ export const SHOTS = {
   ship_sas3: { pos: [20, 1.7, -9], look: [32, 1.5, -9], fov: 70 },
   ship_holdup: { pos: [90, 1.7, 0], look: [92, 8, 12], fov: 78 },
   ship_cabin: { pos: [74, 6.3, 6.3], look: [67, 5.2, 1], fov: 74 },
+  // coursive du pont C (commandement), vue vers la passerelle
+  int_ccorr: { pos: [82, 10.9, -3.2], look: [82, 10.5, -30], fov: 70 },
   ship_ext: { pos: [170, 40, -110], look: [80, 5, 30], fov: 55 },
   ata_bow: { pos: [122, 16, -92], look: [82, 7, -38], fov: 55 },
   ata_stern: { pos: [136, 22, 128], look: [82, 4, 62], fov: 55 },
