@@ -11,6 +11,11 @@ import { paintedText, decalMaterial, neonTexture, neonMaterial, Screen, FONT, ca
 import { sciFurniture } from './scififurn.js';
 import { shipDecor } from './shipdecor.js';
 import { container, crate, barrel, workbench, toolChest, gasRack, extinguisher } from './props.js';
+import { interiorKit, ZONE, cladWall, techCeiling, floorLine, consoleDesk, shellSeat, wallScreen, chamferPanel, segLeafGeo, segLeafPose } from './interiorkit.js';
+
+// Nouveau langage d'intérieur (prototype : passerelle, coursive du pont C, portes des ponts B et C).
+// `?oldint=1` rétablit l'ancien habillage, pour comparer.
+const NEW_INT = typeof location === 'undefined' || !/[?&]oldint=1/.test(location.search);
 
 // Frégate de transport « Atalante » (190 m), amarrée le long du flanc est de la station et reliée au hangar 07
 // par un tube d'abordage (sas 3). Trois ponts habitables :
@@ -162,7 +167,9 @@ export function buildBigShip(ctx) {
   const door = (axis, x, z, y, w = 1.8, h = 2.4, tint = 0x8a9096) => {
     const leaves = [];
     const mat = mats.metal(tint, { rough: 0.35, grime: 0.3 });
-    for (const s2 of [-1, 1]) {
+    // nouveau langage (ponts B et C) : vantaux en trois lames télescopiques, lame centrale chanfreinée à filet d'accent
+    if (NEW_INT && y > S.yA + 1) segDoorLeaves(ctx, leaves, axis, x, y, z, w, h, y > S.yC - 0.1 ? ZONE.commandement : ZONE.equipage);
+    else for (const s2 of [-1, 1]) {
       const g = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.08 : w / 2, h, axis === 'x' ? w / 2 : 0.08), mat);
       const base = axis === 'x' ? new THREE.Vector3(x, y + h / 2, z + s2 * w / 4) : new THREE.Vector3(x + s2 * w / 4, y + h / 2, z);
       g.position.copy(base); scene.add(g); leaves.push({ g, s: s2, base });
@@ -183,7 +190,7 @@ export function buildBigShip(ctx) {
         this.open += Math.sign(this.target - this.open) * Math.min(Math.abs(this.target - this.open), dt * 2.2);
         if ((was === 0 && this.open > 0) || (was === 1 && this.open < 1)) this.onMove?.(this.target > 0.5);
         const e = this.open * this.open * (3 - 2 * this.open);
-        for (const l of leaves) { l.g.position.copy(l.base); if (axis === 'x') l.g.position.z += l.s * e * (w / 2 - 0.05); else l.g.position.x += l.s * e * (w / 2 - 0.05); }
+        for (const l of leaves) { if (l.k !== undefined) { segLeafPose(l, e, axis); continue; } l.g.position.copy(l.base); if (axis === 'x') l.g.position.z += l.s * e * (w / 2 - 0.05); else l.g.position.x += l.s * e * (w / 2 - 0.05); }
         lamp.material.color.setRGB(this.open > 0.05 ? 3 : 0.4, this.open > 0.05 ? 2.2 : 3, 0.5);
       },
     };
@@ -537,10 +544,13 @@ export function buildBigShip(ctx) {
   wallX(-17, 68, 74, yC, S.h, [[70.1, 71.9, DH]]);
   wallX(-31, 68, 96, yC, S.h, [[80.6, 83.4, 2.8]]);
   door('x', CX1, -11.1, yC); door('x', CX0, -9.1, yC); door('z', 71, -17, yC);
-  ledStrip(CX0 + 0.3, CX1 - 0.3, -31, -2, yC + S.h + 0.6);
-  dressCorridor(CX0, CX1, -31, -2, yC, [-18.1, -11.1, -9.1, -29.5]);
-  light(82, yC + 3.2, -16, 0xeaf2ff, 7, 10);
-  sign(['PONT C', 'COMMANDEMENT'], 1.6, [CX1 - 0.13, yC + 2.9, -20], -Math.PI / 2, '#d8d2c4', 110);
+  if (NEW_INT) newCorridorC(ctx, B, light);
+  else {
+    ledStrip(CX0 + 0.3, CX1 - 0.3, -31, -2, yC + S.h + 0.6);
+    dressCorridor(CX0, CX1, -31, -2, yC, [-18.1, -11.1, -9.1, -29.5]);
+    light(82, yC + 3.2, -16, 0xeaf2ff, 7, 10);
+    sign(['PONT C', 'COMMANDEMENT'], 1.6, [CX1 - 0.13, yC + 2.9, -20], -Math.PI / 2, '#d8d2c4', 110);
+  }
   // sols chauds (moquette technique) des espaces de commandement
   box(11.8, 0.02, 28.8, floorTile, [90, yC + 0.012, -16.6]); box(5.8, 0.02, 14.8, floorTile, [71, yC + 0.012, -9.5]);
   // ---------- passerelle (z -42..-31) : baie avant, pupitres, siège du commandant, table holographique
@@ -556,33 +566,36 @@ export function buildBigShip(ctx) {
     fill('x', [[-41.9, yC + 0.4], [-41.9, 10.33], [zr(10.33), 10.33], [-45.12, 9.95], [-45.12, yC + 0.4]], 71.9, 92.1);
     for (const [a, b] of [[71.75, 71.95], [92.05, 92.25]]) fill('x', [[-41.9, 10.2], [-41.9, 13.35], [zr(13.35), 13.35], [zr(10.2), 10.2]], a, b);
     fill('x', [[-41.9, 13.2], [-41.9, 13.42], [zr(13.42), 13.42], [zr(13.2), 13.2]], 71.9, 92.1);
-    for (let x = 72; x <= 92; x += 4) box(0.18, S.h - 0.9, 0.22, dark, [x, yC + 0.9 + (S.h - 0.9) / 2, S.zBow + 0.1]);
-    box(28, 0.02, 11, floorTile, [82, yC + 0.012, -36.5]);
-    // estrade, pupitres en arc, écrans
-    box(10, 0.12, 4, mats.paint(0x2a2e33, { grime: 0.3 }), [82, yC + 0.06, -35]);
-    const console = (x, z, ry) => {
-      box(2.2, 0.85, 0.8, dark, [x, yC + 0.43, z], true, [0, ry, 0]);
-      box(2.1, 0.06, 0.7, mats.plastic(0x16191c, 0.25), [x, yC + 0.9, z], false, [0, ry, 0]);
-      box(1.9, 0.55, 0.05, ledCyan, [x - Math.sin(ry) * 0.3, yC + 1.25, z - Math.cos(ry) * 0.3], false, [0, ry, 0]);
-    };
-    for (const [x, z, ry] of [[73, -39.5, 0.35], [77.5, -40.2, 0.1], [86.5, -40.2, -0.1], [91, -39.5, -0.35]]) { console(x, z, ry); F.chair(x + Math.sin(ry) * 0.9, yC, z + Math.cos(ry) * 0.9, ry + Math.PI, 2); }
-    F.chair(82, yC + 0.12, -34.2, Math.PI, 2); box(0.5, 0.75, 0.5, dark, [83.1, yC + 0.5, -34.2]); box(0.45, 0.04, 0.3, ledCyan, [83.1, yC + 0.9, -34.2]);
-    // table holographique (planète, trajectoire)
-    B.add(new THREE.CylinderGeometry(1.2, 1.3, 0.9, 32), dark, new THREE.Matrix4().makeTranslation(82, yC + 0.45, -37), { cast: false, collide: true });
-    B.add(new THREE.TorusGeometry(1.15, 0.03, 6, 40).rotateX(Math.PI / 2), ledCyan, new THREE.Matrix4().makeTranslation(82, yC + 0.92, -37), { cast: false });
-    const holo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.3), wireframe: true, transparent: true, opacity: 0.55 }));
-    holo.position.set(82, yC + 1.75, -37); scene.add(holo); out.holo = holo;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.008, 4, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.2, 0.4) }));
-    ring.rotation.x = Math.PI / 2.3; holo.add(ring);
-    const navS = new Screen(512, 160, (c, w, h, t) => {
-      c.fillStyle = '#04101a'; c.fillRect(0, 0, w, h); c.fillStyle = '#6fdcff'; c.font = `700 26px ${FONT}`; c.fillText('ATALANTE · AMARRÉE À HALDEN-7 · SAS 3', 16, 36);
-      c.font = `500 18px ${FONT}`; c.fillStyle = '#c8e8f8'; c.fillText(`Réacteur 12 % · Soute 1 840 / 2 400 t · Équipage 9`, 16, 72); c.fillText(`Prochain départ : Relais Corvin · fenêtre dans ${Math.max(0, 47 - Math.floor(t / 60) % 48)} min`, 16, 104);
-      c.fillStyle = 'rgba(111,220,255,0.25)'; c.fillRect(16, 124, (w - 32) * ((t % 30) / 30), 8);
-    }, { period: 0.5, intensity: 1.4 });
-    ctx.screens.push(navS);
-    const ns = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.38), navS.material); ns.position.set(82, yC + 3.1, -31.2); ns.rotation.y = Math.PI; scene.add(ns);
-    for (const x of [74, 82, 90]) light(x, yC + 3.4, -36, 0xbfe8ff, 9, 12);
-    sign(['PASSERELLE'], 1.6, [82, yC + 2.9, -30.86], 0, '#6fdcff', 110);
+    if (NEW_INT) newBridge(ctx, B, out, light);
+    else {
+      for (let x = 72; x <= 92; x += 4) box(0.18, S.h - 0.9, 0.22, dark, [x, yC + 0.9 + (S.h - 0.9) / 2, S.zBow + 0.1]);
+      box(28, 0.02, 11, floorTile, [82, yC + 0.012, -36.5]);
+      // estrade, pupitres en arc, écrans
+      box(10, 0.12, 4, mats.paint(0x2a2e33, { grime: 0.3 }), [82, yC + 0.06, -35]);
+      const console = (x, z, ry) => {
+        box(2.2, 0.85, 0.8, dark, [x, yC + 0.43, z], true, [0, ry, 0]);
+        box(2.1, 0.06, 0.7, mats.plastic(0x16191c, 0.25), [x, yC + 0.9, z], false, [0, ry, 0]);
+        box(1.9, 0.55, 0.05, ledCyan, [x - Math.sin(ry) * 0.3, yC + 1.25, z - Math.cos(ry) * 0.3], false, [0, ry, 0]);
+      };
+      for (const [x, z, ry] of [[73, -39.5, 0.35], [77.5, -40.2, 0.1], [86.5, -40.2, -0.1], [91, -39.5, -0.35]]) { console(x, z, ry); F.chair(x + Math.sin(ry) * 0.9, yC, z + Math.cos(ry) * 0.9, ry + Math.PI, 2); }
+      F.chair(82, yC + 0.12, -34.2, Math.PI, 2); box(0.5, 0.75, 0.5, dark, [83.1, yC + 0.5, -34.2]); box(0.45, 0.04, 0.3, ledCyan, [83.1, yC + 0.9, -34.2]);
+      // table holographique (planète, trajectoire)
+      B.add(new THREE.CylinderGeometry(1.2, 1.3, 0.9, 32), dark, new THREE.Matrix4().makeTranslation(82, yC + 0.45, -37), { cast: false, collide: true });
+      B.add(new THREE.TorusGeometry(1.15, 0.03, 6, 40).rotateX(Math.PI / 2), ledCyan, new THREE.Matrix4().makeTranslation(82, yC + 0.92, -37), { cast: false });
+      const holo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.3), wireframe: true, transparent: true, opacity: 0.55 }));
+      holo.position.set(82, yC + 1.75, -37); scene.add(holo); out.holo = holo;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.008, 4, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.2, 0.4) }));
+      ring.rotation.x = Math.PI / 2.3; holo.add(ring);
+      const navS = new Screen(512, 160, (c, w, h, t) => {
+        c.fillStyle = '#04101a'; c.fillRect(0, 0, w, h); c.fillStyle = '#6fdcff'; c.font = `700 26px ${FONT}`; c.fillText('ATALANTE · AMARRÉE À HALDEN-7 · SAS 3', 16, 36);
+        c.font = `500 18px ${FONT}`; c.fillStyle = '#c8e8f8'; c.fillText(`Réacteur 12 % · Soute 1 840 / 2 400 t · Équipage 9`, 16, 72); c.fillText(`Prochain départ : Relais Corvin · fenêtre dans ${Math.max(0, 47 - Math.floor(t / 60) % 48)} min`, 16, 104);
+        c.fillStyle = 'rgba(111,220,255,0.25)'; c.fillRect(16, 124, (w - 32) * ((t % 30) / 30), 8);
+      }, { period: 0.5, intensity: 1.4 });
+      ctx.screens.push(navS);
+      const ns = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.38), navS.material); ns.position.set(82, yC + 3.1, -31.2); ns.rotation.y = Math.PI; scene.add(ns);
+      for (const x of [74, 82, 90]) light(x, yC + 3.4, -36, 0xbfe8ff, 9, 12);
+      sign(['PASSERELLE'], 1.6, [82, yC + 2.9, -30.86], 0, '#6fdcff', 110);
+    }
     out.spots.helm = new THREE.Vector3(82, yC + 0.12, -34.2); out.spots.bridge = new THREE.Vector3(82, yC, -33);
   }
   // ---------- cabine du capitaine (x 68..74, z -31..-17) : lit, bureau, bibliothèque, baie
@@ -1518,6 +1531,125 @@ function atalanteExterior(ctx, E) {
  * partagerait son contexte V8 et garderait en vie, pour toute la partie, les coques (caches de contours de skinHull,
  * ~35 Mo de petits tableaux), la liste `bag` des géométries d'avant fusion, etc.
  */
+// ------------------------------------------------------------------ coursive du pont C, nouveau langage (prototype)
+/** marquage de zone sur le registre sombre (texte peint à la couleur d'accent) */
+function zoneLabel(scene, lines, w, x, y, z, ry, color) {
+  const t = paintedText(lines, { size: 100, color, wear: 0.25 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / t.aspect), decalMaterial(t.tex, { rough: 0.6 }));
+  m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+}
+/**
+ * Coursive du pont C (x 80..84, z -31..-2) : parois habillées (mêmes ouvertures), plafond technique à fentes
+ * lumineuses et caillebotis, sol composite, écrans intégrés, une seule lumière ponctuelle.
+ */
+function newCorridorC(ctx, B, light) {
+  const { mats, scene } = ctx, S = SHIP, yC = S.yC, K = interiorKit(mats), acc = ZONE.commandement, H = S.h;
+  cladWall(B, { K, axis: 'z', at: CX0 + 0.11, n: 1, a0: -30.89, a1: -2.11, y: yC, h: H, accent: acc, holes: [[-19, -17.2, 2.4], [-10, -8.2, 2.4]] });
+  cladWall(B, { K, axis: 'z', at: CX1 - 0.11, n: -1, a0: -30.89, a1: -2.11, y: yC, h: H, accent: acc, holes: [[-12, -10.2, 2.4]] });
+  cladWall(B, { K, axis: 'x', at: -2.11, n: -1, a0: CX0 + 0.11, a1: CX1 - 0.11, y: yC, h: H, accent: acc, slot: 0 });
+  cladWall(B, { K, axis: 'x', at: -30.89, n: 1, a0: CX0 + 0.11, a1: CX1 - 0.11, y: yC, h: H, accent: acc, holes: [[80.6, 83.4, 2.8]], slot: 0 });
+  techCeiling(B, K, CX0 + 0.11, CX1 - 0.11, -30.89, -2.11, yC + H, { side: 1.0 });
+  B.box(CX1 - CX0 - 0.22, 0.02, 28.78, K.floor, [82, yC + 0.012, -16.5], null, { cast: false, tex: 3 });
+  for (let z = -29.5; z < -3; z += 2.4) B.box(1.2, 0.012, 0.05, K.floorInlay, [82, yC + 0.024, z], null, { cast: false });
+  // écrans intégrés et marquage de zone
+  wallScreen(B, K, { axis: 'z', at: CX1 - 0.11, n: -1 }, -24.5, yC + 1.6, 1.1, 0.62, 'sys', acc);
+  wallScreen(B, K, { axis: 'z', at: CX0 + 0.11, n: 1 }, -13.2, yC + 1.6, 1.1, 0.62, 'map', acc);
+  zoneLabel(scene, ['PONT C · COMMANDEMENT'], 2.2, CX1 - 0.2, yC + 3.3, -20, -Math.PI / 2, '#7fe8dc');
+  zoneLabel(scene, ['C-03 · PASSERELLE ▲'], 1.6, CX0 + 0.2, yC + 3.3, -25, Math.PI / 2, '#7fe8dc');
+  light(82, yC + 3.0, -16, 0xe6f0ff, 3.5, 10);
+}
+
+// ------------------------------------------------------------------ portes à segments (nouveau langage)
+/** crée les lames d'une porte à segments ; leur pose est calculée par segLeafPose (interiorkit) */
+function segDoorLeaves(ctx, leaves, axis, x, y, z, w, h, accent) {
+  const K = interiorKit(ctx.mats), n = 3, sw = w / 2 / n;
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < n; k++) {
+      const g = new THREE.Mesh(segLeafGeo(sw + 0.02, h, 0.05, k === 0), k === 0 ? K.ceramic : k === 1 ? K.gunmetal : K.graphite);
+      const along = s * (sw / 2 + k * sw), depth = (k - 1) * 0.055;
+      const base = axis === 'x' ? new THREE.Vector3(x + depth, y + h / 2, z + along) : new THREE.Vector3(x + along, y + h / 2, z + depth);
+      g.rotation.y = axis === 'x' ? s * Math.PI / 2 : (s > 0 ? Math.PI : 0);
+      if (k === 0) {
+        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.014, h * 0.62, 0.062), K.accent(accent));
+        seam.position.set(sw / 2 - 0.05, -h * 0.08, 0); g.add(seam);
+      }
+      g.position.copy(base); ctx.scene.add(g);
+      leaves.push({ g, s, base, k, n, end: s * (w / 2 - k * sw) });
+    }
+  }
+}
+
+// ------------------------------------------------------------------ passerelle, nouveau langage (prototype)
+/** écran de situation au-dessus de l'accès (fonction de dessin au niveau du module : aucune fermeture) */
+function drawNavScreen(c, w, h, t) {
+  c.fillStyle = '#03080c'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = 'rgba(79,224,210,0.35)'; c.lineWidth = 2; c.strokeRect(6, 6, w - 12, h - 12);
+  c.fillStyle = '#7fe8dc'; c.font = `600 24px ${FONT}`; c.fillText('ATALANTE · AMARRÉE · HALDEN-7 / SAS 3', 22, 40);
+  c.font = `400 17px ${FONT}`; c.fillStyle = '#b8d8e8';
+  c.fillText('Réacteur 12 %   ·   Soute 1 840 / 2 400 t   ·   Équipage 9', 22, 76);
+  c.fillText(`Relais Corvin · fenêtre de départ dans ${Math.max(0, 47 - Math.floor(t / 60) % 48)} min`, 22, 106);
+  c.fillStyle = 'rgba(79,224,210,0.9)'; c.fillRect(22, 126, (w - 44) * ((t % 30) / 30), 3);
+}
+
+/**
+ * Passerelle : parois en panneaux chanfreinés sur joints creux, gorges lumineuses, plafond technique transversal
+ * (caillebotis), pupitres à profil continu avec écrans et holos sobres, sièges coque, table holographique facettée.
+ * Mêmes emprises de collision et mêmes postes que l'ancienne passerelle (PNJ, poste du commandant, scanner).
+ */
+function newBridge(ctx, B, out, light) {
+  const { mats, scene } = ctx, S = SHIP, yC = S.yC, K = interiorKit(mats), acc = ZONE.commandement, H = S.h;
+  // montants de baie : fins, chanfreinés
+  for (let x = 72; x <= 92; x += 4) B.add(chamferPanel(0.1, H - 0.9, 0.12, 0.03), K.gunmetal, new THREE.Matrix4().makeTranslation(x, yC + 0.9 + (H - 0.9) / 2, S.zBow + 0.06), { cast: false });
+  // parois : flancs, cloison arrière (accès 80,6..83,4), joues de la baie, allège sous la baie
+  cladWall(B, { K, axis: 'z', at: 68.11, n: 1, a0: -41.9, a1: -31.1, y: yC, h: H, accent: acc });
+  cladWall(B, { K, axis: 'z', at: 95.89, n: -1, a0: -41.9, a1: -31.1, y: yC, h: H, accent: acc });
+  cladWall(B, { K, axis: 'x', at: -31.11, n: -1, a0: 68.1, a1: 95.9, y: yC, h: H, accent: acc, holes: [[80.6, 83.4, 2.8]], slot: 4 });
+  for (const [a, b] of [[68.1, 71.75], [92.25, 95.9]]) cladWall(B, { K, axis: 'x', at: -41.89, n: 1, a0: a, a1: b, y: yC, h: H, accent: acc, slot: 0 });
+  cladWall(B, { K, axis: 'x', at: S.zBow + 0.13, n: 1, a0: 71.95, a1: 92.05, y: yC, h: 0.9, accent: acc, low: true });
+  // écrans muraux intégrés (flancs) et écran de situation au-dessus de l'accès
+  const wz = { axis: 'z', at: 68.11, n: 1 }, wz2 = { axis: 'z', at: 95.89, n: -1 };
+  wallScreen(B, K, wz, -36.5, yC + 1.75, 2.2, 0.95, 'map', acc); wallScreen(B, K, wz2, -36.5, yC + 1.75, 2.2, 0.95, 'comms', acc);
+  const navS = new Screen(640, 150, drawNavScreen, { period: 0.5, intensity: 1.25 });
+  ctx.screens.push(navS);
+  B.add(chamferPanel(3.5, 0.98, 0.06, 0.08), K.gunmetal, new THREE.Matrix4().makeRotationY(Math.PI).setPosition(82, yC + 3.4, -31.14), { cast: false });
+  const ns = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 0.78), navS.material); ns.position.set(82, yC + 3.4, -31.24); ns.rotation.y = Math.PI; scene.add(ns);
+  // plafond technique (travées transversales : parent tourné d'un quart de tour autour du centre de la pièce)
+  const P = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(82, 0, -36.5);
+  techCeiling(B, K, -5.3, 5.3, -13.85, 13.85, yC + H, { parent: P, slotMat: K.coveCool, side: 1.4 });
+  // sol : composite sombre, estrade chanfreinée, liserés vers les postes et autour de la table
+  B.box(27.8, 0.02, 10.8, K.floor, [82, yC + 0.012, -36.5], null, { cast: false, tex: 3 });
+  B.add(chamferPanel(10, 4, 0.12, 0.6), K.floorInlay, new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(82, yC, -35), { cast: false });
+  for (const [a, b] of [[[77.2, -33.2], [86.8, -33.2]], [[77.2, -36.8], [86.8, -36.8]]]) floorLine(B, K, a, b, yC + 0.12, acc);
+  for (const [x, z, ry] of [[73, -39.5, 0.35], [77.5, -40.2, 0.1], [86.5, -40.2, -0.1], [91, -39.5, -0.35]]) floorLine(B, K, [82 + (x - 82) * 0.3, -37.2], [x + Math.sin(ry) * 1.7, z + Math.cos(ry) * 1.7], yC, acc);
+  // pupitres (même emprise de collision que les anciens) et sièges coque aux mêmes places
+  const kinds = [['sys', 'comms'], ['nav', 'map'], ['nav', 'sys'], ['comms', 'map']];
+  [[73, -39.5, 0.35], [77.5, -40.2, 0.1], [86.5, -40.2, -0.1], [91, -39.5, -0.35]].forEach(([x, z, ry], i) => {
+    consoleDesk(B, K, x, yC, z, ry, 2.2, acc, kinds[i]);
+    B.colliderBox(2.2, 0.85, 0.8, [x, yC + 0.43, z], [0, ry, 0]);
+    shellSeat(B, K, x + Math.sin(ry) * 0.9, yC, z + Math.cos(ry) * 0.9, ry + Math.PI, i % 2 ? K.ceramic : K.ceramicWarm);
+  });
+  // poste du commandant : siège gunmetal sur l'estrade, console d'accoudoir à écran
+  shellSeat(B, K, 82, yC + 0.12, -34.2, Math.PI, K.gunmetal);
+  B.add(chamferPanel(0.42, 0.72, 0.42, 0.1), K.graphite, new THREE.Matrix4().makeTranslation(83.1, yC + 0.12 + 0.36, -34.2 - 0.21), { cast: false });
+  B.add(new THREE.PlaneGeometry(0.34, 0.24), K.screen('sys', acc), new THREE.Matrix4().makeRotationX(-1.1).setPosition(83.1, yC + 0.12 + 0.75, -34.2), { cast: false });
+  B.colliderBox(0.5, 0.75, 0.5, [83.1, yC + 0.5, -34.2]);
+  // table holographique : socle facetté, plateau de verre fumé, anneau d'accent ; holo plus discret
+  B.add(new THREE.CylinderGeometry(1.15, 1.3, 0.86, 8), K.gunmetal, new THREE.Matrix4().makeTranslation(82, yC + 0.43, -37), { cast: false, collide: true });
+  B.add(new THREE.CylinderGeometry(1.08, 1.08, 0.04, 8), K.screenGlass, new THREE.Matrix4().makeTranslation(82, yC + 0.88, -37), { cast: false });
+  B.add(new THREE.CylinderGeometry(1.2, 1.2, 0.02, 8, 1, true), K.accent(acc), new THREE.Matrix4().makeTranslation(82, yC + 0.85, -37), { cast: false });
+  const holo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.12, 0.45, 0.65), wireframe: true, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  holo.position.set(82, yC + 1.75, -37); scene.add(holo); out.holo = holo;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.006, 4, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.8, 0.3) }));
+  ring.rotation.x = Math.PI / 2.3; holo.add(ring);
+  const lat = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.004, 4, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.9, 1.2) }));
+  lat.rotation.x = Math.PI / 2; holo.add(lat);
+  // lumière : deux sources seulement (le reste est émissif ou cuit dans les voiles des gorges)
+  for (const x of [75, 89]) light(x, yC + 3.3, -36.5, 0xcfe6ff, 6, 11);
+  const sg = paintedText(['PASSERELLE'], { size: 110, color: '#7fe8dc', wear: 0.5 });
+  const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6 / sg.aspect), decalMaterial(sg.tex, { rough: 0.6 })); sm.position.set(82, yC + 3.38, -30.76); scene.add(sm);
+  out.spots.helm = new THREE.Vector3(82, yC + 0.12, -34.2); out.spots.bridge = new THREE.Vector3(82, yC, -33);
+}
+
 function strobeUpdater(strobe) {
   let clock = 0;
   return (dt) => { clock += dt; const k = clock % 1.7; strobe.color.setScalar(k < 0.07 || (k > 0.24 && k < 0.3) ? 14 : 0.15); };
