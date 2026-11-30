@@ -728,6 +728,28 @@ export function buildBigShip(ctx) {
 // Contrat géométrique : l'intérieur (x 66..98, y 0..13,8, z -42..56) est entièrement enveloppé ; la peau
 // est à simple face (normales sortantes) : vue de l'intérieur, elle n'est jamais dessinée devant une baie.
 // Tout est regroupé par matériau puis ajouté à E (un appel de rendu par matériau, aucune collision).
+/**
+ * Prisme facetté : polygone [[z, y], …] (sens quelconque) extrudé le long de X, de x0 à x1 (repère du vaisseau,
+ * relatif à S.cx), chanfrein `b` sur les arêtes. Normales par face (arêtes vives).
+ */
+function prismX(pts, x0, x1, b = 0) {
+  const P = pts.map(([z, y]) => new THREE.Vector2(z, y));
+  if (THREE.ShapeUtils.isClockWise(P)) P.reverse();
+  const g0 = new THREE.ExtrudeGeometry(new THREE.Shape(P), { depth: Math.max(0.01, x1 - x0 - 2 * b), bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelSegments: 1, curveSegments: 1 });
+  const g = g0.index ? g0.toNonIndexed() : g0;
+  g.translate(0, 0, x0 + b);
+  // (u, v, w) → (x = w, y = v, z = u) : matrice de déterminant -1 → on retourne l'ordre des sommets
+  g.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1));
+  const A = g.attributes.position.array;
+  for (let i = 0; i < A.length; i += 9) for (let k = 0; k < 3; k++) { const t = A[i + 3 + k]; A[i + 3 + k] = A[i + 6 + k]; A[i + 6 + k] = t; }
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  g.computeVertexNormals();
+  const n = g.attributes.position.count, uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { uv[i * 2] = A[i * 3 + 2] * 0.5; uv[i * 2 + 1] = A[i * 3 + 1] * 0.5; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 function atalanteExterior(ctx, E) {
   const { mats } = ctx;
   const PI = Math.PI, TAU = PI * 2, CX = S.cx;
@@ -735,10 +757,22 @@ function atalanteExterior(ctx, E) {
   // palette propre à la frégate : jamais posée (floor 0), tôle 2× plus grande (uv 0,5 : module de 12 m au lieu
   // de 6 → moins de « carrelage » sur 145 m), crasse à grande échelle (taches de 15-20 m), couleurs de sommet
   // (occlusion précalculée, voir la fusion finale)
-  const ATA = { hull: 0x9ea19f, dark: 0x2e3236, accent: 0x8f2f20, service: 0x63686d, floor: 0, uv: 0.5, scale: 0.06, grime: 1.15, top: 0.25, vertexColors: true, key: 'ata' };
+  // « frégate lourde » : coque gunmetal, surcouches de blindage en céramique claire et en gunmetal foncé,
+  // liserés orange sur les arêtes des plaques, propulseurs encastrés à anneaux turquoise
+  // (charte DA : céramique #C2C5C1 / gunmetal #3A3F44 à parts égales, retrait #15181B, liseré #E0662A
+  // semi-émissif, turquoise #4FE0D2 en anneaux concentriques au fond des cavités)
+  const ATA = { hull: 0xc2c5c1, dark: 0x2a2f33, accent: 0xe0662a, service: 0x3a3f44, floor: 0, uv: 0.5, scale: 0.06, grime: 0.8, top: 0.2, vertexColors: true, key: 'ata2' };
   const K = kitMaterials(mats, ATA);
-  const hullB = kitMaterials(mats, { ...ATA, hull: 0x939694, key: 'ataB' }).hull;   // panneaux de ton voisin (damier irrégulier)
-  const NZ = nozzleMaterials(mats, { glow: 0x9cc4ff, idle: 0.12, key: 'atalante' });
+  // peau : céramique à grands panneaux (plus de tôle rivetée serrée), même réglage d'usure que la palette
+  const skinPaint = (c, key, kind) => { const m = mats.paint(c, { kind, uv: 0.5, grime: 0.6, scratch: 0.5, rust: 0.02, floor: 0, ns: 0.6, k: key, scale: 0.06 }); m.vertexColors = true; return m; };
+  K.hull = skinPaint(0xbfc2be, 'ata2skin', 'wide');
+  const hullB = skinPaint(0xb5b8b5, 'ata2B', 'wide');                       // panneaux de ton voisin
+  const ceram = skinPaint(0xc9ccc8, 'ata2C', 'smooth');                     // céramique des plaques
+  const gun = skinPaint(0x3a3f44, 'ata2G', 'smooth');                       // gunmetal des plaques et sous-plaques
+  K.black = mats.cache.ata2_recess || (mats.cache.ata2_recess = Object.assign(new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.8, metalness: 0.3 }), {}));
+  K.accent = mats.cache.ata2_trim || (mats.cache.ata2_trim = new THREE.MeshStandardMaterial({ color: 0xe0662a, roughness: 0.45, metalness: 0.1, emissive: 0xe0662a, emissiveIntensity: 0.6 }));
+  const NZ = nozzleMaterials(mats, { glow: 0x4fe0d2, idle: 0.35, key: 'atalante2' });
+  const teal = mats.emissive(0x4fe0d2, 4.5), tealDim = mats.emissive(0x4fe0d2, 2.2);   // anneaux et liserés de poupe
   const fin = mats.smooth(0xb9bcbd, 0.36, 0.85, { grime: 0.5, scratch: 0.4, rust: 0, floor: 0, k: 'ata_vc' });
   fin.vertexColors = true;
   const M = { ...K, ...NZ, fin, lens: K.lensWhite };
@@ -930,7 +964,6 @@ function atalanteExterior(ctx, E) {
   // nervures du château, liston haut, trappes et grilles du toit
   for (const z of [-31, -2.6]) add(refS.band({ z, width: 0.45, depth: 0.12, a0: SA0 + 0.05, a1: SA1 - 0.05, segS: 160 }), K.service);
   for (const s of [-1, 1]) {
-    add(refS.strip({ z0: -42.3, z1: -1.6, angle: aS(s, 13.3), width: 0.3, depth: 0.12, segZ: 4 }), K.service);
     add(refS.strip({ z0: -42.3, z1: -1.6, angle: aS(s, 9.72), width: 0.22, depth: 0.1, segZ: 4 }), K.mech);
     add(refS.raised({ z0: -41.7, z1: -31.6, a0: s > 0 ? aS(1, 10.1) : aS(-1, 12.4), a1: s > 0 ? aS(1, 12.4) : aS(-1, 10.1), depth: 0.07, segZ: 2, segS: 2 }), K.service);
   }
@@ -986,28 +1019,103 @@ function atalanteExterior(ctx, E) {
     for (let z = zA + dz; z < zB - 1; z += dz * 2) add(new THREE.TorusGeometry(0.42, 0.07, 6, 14), K.mech, [CX, -3.3, z]);
   }
 
-  // ================================================================ blindage, nervures, liston, panneaux
+  // ================================================================ surcouches de blindage (frégate lourde)
+  // Plaques épaisses (0,25-0,6 m) rapportées sur la coque pressurisée, jamais sur les baies, le tube, le collier,
+  // les patins des bras ni les trappes : chaque plaque repose dans un « retrait » noir un peu plus grand qu'elle
+  // (joint d'ombre lisible de loin), certaines portent un second gradin et un liseré orange sur une arête.
+  // Ceinture haute en céramique (flanc haut + chanfrein), ceinture basse en gunmetal, plaques de flanc étagées.
   aoId = 'hull';
-  // (les anciens bulbes de flanc, de section constante sur 100 m, sont remplacés par les modules de mission
-  // des épaules, les réservoirs de la section moteur et les poutres latérales de la taille : voir plus bas)
+  const GAP = 0.08;
+  /**
+   * Plaque de blindage conforme : joint de retrait sombre, sous-plaque gunmetal optionnelle (o.under, débord
+   * 0,1 m, 6 cm), plaque (o.depth, 0,22 m), coins coupés en coin (o.cut : longueur du biseau, en m, aux deux
+   * bouts de l'arête o.cutEdge 'lo' / 'hi'), liseré optionnel sur une arête (o.lis : 'lo' / 'hi').
+   */
+  const armor = (hull, z0, z1, a0, a1, mat, o = {}) => {
+    const d = o.depth ?? 0.22, base0 = o.base ?? 0, sS = o.segS ?? 2, r = o.r ?? 17, da = GAP / r;
+    const cut = (o.cut ?? 0) / r, lo = (o.cutEdge ?? 'lo') === 'lo';
+    // pas d'échantillonnage en z = longueur du biseau : le coin coupé tombe pile sur le premier / dernier segment
+    const nz = Math.max(2, Math.round((z1 - z0) / (o.cutLen ?? 2.4))), cz = (z1 - z0) / nz;
+    // biseau : l'arête choisie se replie linéairement sur `cz` mètres aux deux bouts (plaque à 6 côtés)
+    const k = (z) => Math.max(0, 1 - Math.min(z - z0, z1 - z) / cz);
+    const A0 = (g) => (z) => a0 - g + (lo ? cut * k(z) : 0), A1 = (g) => (z) => a1 + g - (lo ? 0 : cut * k(z));
+    const fz = cut ? (f) => f : (f) => f(z0);
+    const segZ = cut ? nz : o.segZ ?? 2;
+    let base = base0;
+    if (!base0) add(hull.patch({ z0: z0 - GAP - (o.under ? 0.1 : 0), z1: z1 + GAP + (o.under ? 0.1 : 0), a0: fz(A0(da + (o.under ? 0.1 / r : 0))), a1: fz(A1(da + (o.under ? 0.1 / r : 0))), off: 0.006, segZ, segS: sS }), K.black);
+    if (o.under) { add(hull.raised({ z0: z0 - 0.1, z1: z1 + 0.1, a0: fz(A0(0.1 / r)), a1: fz(A1(0.1 / r)), base, depth: 0.06, segZ, segS: sS }), o.under); base += 0.06; }
+    add(hull.raised({ z0, z1, a0: fz(A0(0)), a1: fz(A1(0)), base, depth: d, segZ, segS: sS }), mat);
+    if (o.lis) {
+      const w = 0.06 / r, side = o.lis;
+      const e0 = (z) => (side === 'lo' ? A0(0)(z) + w : A1(0)(z) - 2.5 * w), e1 = (z) => (side === 'lo' ? A0(0)(z) + 2.5 * w : A1(0)(z) - w);
+      add(hull.raised({ z0: z0 + cz, z1: z1 - cz, a0: fz(e0), a1: fz(e1), base: base + d, depth: 0.02, segZ: 2, segS: 1 }), K.accent);
+    }
+  };
+  const side = (s, y0, y1) => (s > 0 ? [aM(1, y0), aM(1, y1)] : [aM(-1, y1), aM(-1, y0)]);
+  const topEdge = 0;
   for (const s of [-1, 1]) {
-    const range = (y0, y1) => (s > 0 ? [aM(1, y0), aM(1, y1)] : [aM(-1, y1), aM(-1, y0)]);
-    for (const z of [-35.5]) { const [a0, a1] = range(5.0, 6.8); add(refM.raised({ z0: z, z1: z + 1.6, a0, a1, depth: 0.05, segZ: 1, segS: 2 }), K.hullDark); }
-    // panneaux composites sombres du haut des flancs (entre les couples, hors baies et inscriptions)
-    for (const [z0, z1] of s > 0 ? [[-37.6, -31.4], [-13.6, -0.4], [36.9, 53.6]] : [[-30.6, -14.4]]) {
-      const [a0, a1] = range(4.45, 7.55);
-      add(refM.raised({ z0, z1, a0, a1, depth: 0.07, segZ: 2, segS: 2 }), K.hullDark);
-      parts(ventPanel(1.4, 0.9, 0.1), [CX + s * 17.13, 6.0, z1 - 1.4], [0, 0, -s * PI / 2]);
+    // ceinture haute : céramique sur sous-plaque gunmetal, du haut du flanc au bord du pont, coins coupés sur
+    // l'arête basse, liseré orange ; à bâbord au-dessus des patins des bras (y > 8,65) et interrompue autour
+    const segsHi = s > 0 ? [[-45, -30.5], [-28.6, -12], [-10.2, 8.4], [10.2, 30.5], [32.4, 56]]
+      : [[-45, -24.4], [-19.6, -0.4], [4.4, 24], [25.8, 47.6], [52.4, 56]];
+    const yHi = s > 0 ? 7.85 : 8.7;
+    for (const [z0, z1] of segsHi) {
+      const [a0, a1] = s > 0 ? [aM(1, yHi), 0.385] : [PI - 0.385, aM(-1, yHi)];
+      armor(refM, z0, z1, a0, a1, ceram, { segS: 6, under: gun, cut: 0.55, cutEdge: s > 0 ? 'lo' : 'hi', lis: s > 0 ? 'lo' : 'hi' });
+    }
+    // ceinture basse gunmetal (sous les baies, là où elle se voit entre les modules, la poutre et les nacelles) ;
+    // le tube, le collier et ses pinces restent nus (bâbord z -13,8..-4,2)
+    const segsLo = s > 0 ? [[-21, -4.5], [4.5, 21], [24.5, 37]] : [[-3.6, 13], [16, 36.5]];
+    for (const [z0, z1] of segsLo) { const [a0, a1] = side(s, -0.6, 3.4); armor(refM, z0, z1, a0, a1, gun, { segS: 3, depth: 0.2, cut: 0.9, cutEdge: s > 0 ? 'hi' : 'lo' }); }
+    // plaques de flanc étagées entre les baies : sous-plaque gunmetal, plaque céramique, grille dans le retrait
+    const mids = s > 0 ? [[-37.6, -31.4], [-13.6, -0.4], [36.9, 53.6]] : [[-44.5, -31.5], [-30.6, -24.2], [-19.8, -14.4]];
+    for (const [z0, z1] of mids) {
+      const [a0, a1] = side(s, 4.6, 7.4);
+      armor(refM, z0, z1, a0, a1, ceram, { segS: 2, under: gun, depth: 0.16, cut: 0.6, cutEdge: s > 0 ? 'hi' : 'lo', cutLen: 1.6 });
     }
   }
-  aoId = 'hull';
-  // couples (nervures transversales) : interrompus sous le château
-  for (const z of [-38, -31, -14, 0, 17, 36.5, 54]) {
-    const under = z > -42.2 && z < -1.85;
-    add(refM.band({ z, width: 0.5, depth: 0.12, a0: under ? PI - TOPA + 0.03 : -PI / 2 + 0.001, a1: under ? TAU + TOPA - 0.03 : 1.5 * PI - 0.001, segS: 240 }), K.service);
+  void topEdge; void side;
+  // château : sourcils de blindage céramique au-dessus des baies (y 12,45 → 14,0), toit en plaques, joues de passerelle
+  aoId = 'castle';
+  for (const s of [-1, 1]) {
+    const [a0, a1] = s > 0 ? [aS(1, 12.45), aS(1, 14.0)] : [aS(-1, 14.0), aS(-1, 12.45)];
+    for (const [z0, z1] of [[-42.2, -27.5], [-25.6, -12.5], [-10.6, -1.7]]) armor(refS, z0, z1, a0, a1, gun, { depth: 0.22, segS: 3, r: 15, cut: 0.5, cutEdge: s > 0 ? 'lo' : 'hi', lis: s > 0 ? 'lo' : 'hi' });
+    for (const [z0, z1] of [[-36.4, -22.6], [-22, -8.2]]) {
+      const ang = (x) => Math.atan2(2.9, x), [b0, b1] = s > 0 ? [ang(13.2), ang(9.4)] : [PI - ang(9.4), PI - ang(13.2)];
+      armor(refS, z0, z1, b0, b1, ceram, { depth: 0.16, segS: 2, r: 50, under: gun, cut: 0.9, cutEdge: s > 0 ? 'hi' : 'lo', cutLen: 2.0 });
+    }
   }
-  for (const z of [-67, -56.5, -50.5, -45.4]) add(bowRef.band({ z, width: 0.45, depth: 0.12, segS: 200 }), K.service);
+  // joues de passerelle : deux coins facettés devant le rake, hors du vitrage (|dx| 12 → 15) et hors du volume
+  // intérieur (z < -42,3) ; le bec dépasse le toit pour fondre passerelle et château en une seule superstructure
+  aoId = 'ears';
+  for (const s of [-1, 1]) {
+    add(prismX([[-47.2, 8.9], [-43.5, 15.35], [-42.3, 15.35], [-42.3, 14.5], [-45.25, 8.9]], 12.0, 15.2, 0.12), ceram, [CX + (s > 0 ? 0 : -27.2), 0, 0]);
+    add(prismX([[-46.2, 10.2], [-44.2, 13.9], [-44.0, 13.9], [-45.9, 10.2]], 15.15, 15.3, 0), K.accent, [CX + (s > 0 ? 0 : -30.45), 0, 0]);
+  }
+  aoId = 'hull';
+  // proue en coin : bouchains blindés (deux gradins) + feux de position linéaires, plaques céramique du dessus,
+  // plaques gunmetal du dessous
+  aoId = 'chine';
+  const navRedL = mats.emissive(0xff3b30, 2.6), navGreenL = mats.emissive(0x3be07a, 2.6);
+  for (const s of [-1, 1]) {
+    const e = s > 0 ? 0 : PI, h = (k) => [e - k, e + k];
+    armor(bowRef, -73, -60.5, ...h(0.09), gun, { depth: 0.35, r: 8, segZ: 6 });
+    armor(bowRef, -60, -46.2, ...h(0.13), gun, { depth: 0.6, r: 12, segZ: 6, lis: 'hi' });
+    add(bowRef.raised({ z0: -59, z1: -47.2, angle: e, height: 0.14, base: 0.6, depth: 0.04, segZ: 4, segS: 1 }), s < 0 ? navRedL : navGreenL);
+    const up = s > 0 ? [0.35, 1.05] : [PI - 1.05, PI - 0.35], dn = s > 0 ? [-0.95, -0.25] : [PI + 0.25, PI + 0.95];
+    armor(bowRef, -70, -48.6, ...up, ceram, { depth: 0.22, segS: 6, segZ: 8, r: 9, under: gun, lis: s > 0 ? 'lo' : 'hi' });
+    armor(bowRef, -68, -49.5, ...dn, gun, { depth: 0.22, segS: 5, segZ: 6, r: 9 });
+  }
+  aoId = 'hull';
+  for (const z of [-45.4]) add(bowRef.band({ z, width: 0.45, depth: 0.12, segS: 200 }), K.service);
   for (const z of [57.6]) add(aftRef.band({ z, width: 0.45, depth: 0.12, segS: 200 }), K.service);
+  // pont arrière : plaques céramique de part et d'autre des radiateurs
+  // (sur le pont, l'angle polaire n'est pas métrique : rayon ~6,2 m au-dessus du centre de section)
+  for (const s of [-1, 1]) for (const [z0, z1] of [[6.4, 22.8], [26.6, 52.6]]) {
+    const xa = 9.7, xb = 13.9, ang = (x) => Math.atan2(6.2, x);
+    const [b0, b1] = s > 0 ? [ang(xb), ang(xa)] : [PI - ang(xa), PI - ang(xb)];
+    armor(refM, z0, z1, b0, b1, gun, { depth: 0.18, segS: 2, r: 29, cut: 1.2, cutEdge: s > 0 ? 'lo' : 'hi', cutLen: 3, lis: s > 0 ? 'lo' : 'hi' });
+  }
 
   // ---------------------------------------------------------------- pont arrière : cellules de lancement, dorsale, radiateurs
   aoId = 'spine';
@@ -1039,40 +1147,34 @@ function atalanteExterior(ctx, E) {
     add(bevelBox(0.5, 0.36, 19.4, 0.08), K.service, [x0 + s * Math.sin(0.42) * (h - 0.1), y0 + Math.cos(0.42) * (h - 0.1), 38], [0, 0, -ang]);
     add(rodBetween(V(x0, y0 + 0.2, 28.2), V(x0, y0 + 0.2, 47.8), 0.28, 12), K.mech);
     for (const z of [29.2, 38, 46.8]) add(bevelBox(1.1, 0.7, 0.9, 0.08), K.service, [x0 - s * 0.3, y0 + 0.3, z]);
-    // vérins : du pont (côté intérieur) vers le tiers de l'aileron ; fût sombre, tige chromée, chapes
-    for (const z of [31.5, 44.5]) {
-      const A = V(x0 - s * 3.2, y0 + 0.15, z), Bp = V(x0 + s * Math.sin(0.42) * h * 0.42, y0 + Math.cos(0.42) * h * 0.42, z);
-      add(rodBetween(A, A.clone().lerp(Bp, 0.6), 0.16, 10), K.mech);
-      add(rodBetween(A.clone().lerp(Bp, 0.55), Bp, 0.09, 8), K.chrome);
-      add(bevelBox(0.6, 0.3, 0.6, 0.06), K.service, [A.x, A.y, A.z]);
-    }
   }
 
-  // ================================================================ tuyères (trois principales, quatre verniers)
+  // ================================================================ batterie de propulseurs encastrés (poupe)
+  // remplace les trois cloches, les verniers et la mécanique apparente (pompes, poutres, conduites) : un caisson
+  // gunmetal en saillie du culot (z 67,5 → 69,3) découpé en six alvéoles ; dans chaque alvéole, une tuyère courte
+  // noyée dont on ne voit que la gorge lumineuse, deux anneaux émissifs turquoise et une lèvre sombre
   aoId = 'stern';
-  parts(nozzle({ rt: 1.4, re: 3.6, len: 7.6, wall: 0.14, seg: 56, mount: 1.6, bands: 3 }), [CX, 4.4, 67.6]);
-  for (const s of [-1, 1]) parts(nozzle({ rt: 1.0, re: 2.6, len: 5.8, wall: 0.11, seg: 44, mount: 1.2 }), [CX + s * 8.0, 3.0, 67.6]);
-  for (const [x, y] of [[-9.4, 7.0], [9.4, 7.0], [-4.6, -0.1], [4.6, -0.1]]) parts(nozzle({ rt: 0.3, re: 0.75, len: 1.4, wall: 0.04, seg: 24, mount: 0.4, bands: 1, gimbal: false }), [CX + x, y, 67.55]);
-  for (const [x, y, r] of [[0, 4.4, 2.15], [-8.0, 3.0, 1.55], [8.0, 3.0, 1.55]]) add(new THREE.TorusGeometry(r, 0.16, 8, 40), K.bare, [CX + x, y, 67.55]);
-  for (const s of [-1, 1]) add(bevelBox(0.5, 8.0, 0.5, 0.08), K.mech, [CX + s * 4.9, 3.9, 67.6]);
-  add(bevelBox(20, 0.5, 0.5, 0.08), K.mech, [CX, 8.05, 67.6]);
-  // poutres de poussée diagonales (bâti → carter central) et boîtiers de pompes / conduites autour du carter
-  for (const s of [-1, 1]) {
-    const A = V(CX + s * 4.9, 7.6, 67.9), Bp = V(CX + s * 1.5, 5.3, 68.6), dir = Bp.clone().sub(A), L = dir.length();
-    const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir.normalize());
-    put(bevelBox(0.42, L, 0.42, 0.06), K.mech, new THREE.Matrix4().compose(A.clone().lerp(Bp, 0.5), q, V(1, 1, 1)));
-  }
-  for (const [dx, dy] of [[-2.3, 1.9], [2.3, 1.9], [-2.4, -1.6], [2.4, -1.6]]) {
-    add(bevelBox(0.9, 0.8, 1.3, 0.08), K.mech, [CX + dx, 4.4 + dy, 68.35]);
-    add(rodBetween(V(CX + dx * 0.9, 4.4 + dy * 0.9, 68.9), V(CX + dx * 0.55, 4.4 + dy * 0.55, 69.2), 0.09, 8), K.bare);
-  }
-  // conduites d'ergols : du bouclier arrière vers les carters de pompe
-  for (const [x, y, r] of [[0, 4.4, 1.4], [-8, 3.0, 1.0], [8, 3.0, 1.0]]) {
-    for (const a of [0.6, 2.5, 4.4]) {
-      const ca = Math.cos(a), sa = Math.sin(a);
-      add(rodBetween(V(CX + x + ca * r * 1.9, y + sa * r * 1.9, 67.5), V(CX + x + ca * r * 1.15, y + sa * r * 1.15, 68.3), 0.1, 8), K.mech);
-    }
-    add(new THREE.TorusGeometry(r * 1.55, 0.12, 8, 36), K.mech, [CX + x, y, 67.75]);
+  const BAT = { x0: -10.4, x1: 10.4, y0: -0.6, y1: 7.8, z0: 67.45, z1: 69.3 };
+  const thr = [];
+  for (const y of [1.65, 5.55]) for (const x of [-7.8, -2.6, 2.6, 7.8]) thr.push([x, y]);
+  const recessed = (x, y, re, z) => {
+    parts(nozzle({ rt: re * 0.55, re, len: 1.0, wall: 0.08, seg: 28, rings: 4, mount: 0, bands: 0, gimbal: false }).filter((p) => p.role !== 'glow'), [CX + x, y, z]);
+    add(new THREE.TorusGeometry(re + 0.16, 0.07, 5, 28), teal, [CX + x, y, z + 1.08]);
+    add(new THREE.TorusGeometry(re * 0.78, 0.05, 4, 28), tealDim, [CX + x, y, z + 0.6]);
+    add(new THREE.TorusGeometry(re * 0.58, 0.05, 4, 24), teal, [CX + x, y, z + 0.12]);
+    add(new THREE.TorusGeometry(re + 0.32, 0.1, 4, 28), K.frame, [CX + x, y, z + 1.12]);
+  };
+  {
+    const w = BAT.x1 - BAT.x0, h = BAT.y1 - BAT.y0, d = BAT.z1 - BAT.z0, zc = (BAT.z0 + BAT.z1) / 2, yc = (BAT.y0 + BAT.y1) / 2;
+    add(bevelBox(w, h, 0.3, 0.05), K.hullDark, [CX, yc, BAT.z0 + 0.25]);                                   // fond d'alvéoles
+    for (const [y, hh] of [[BAT.y1 - 0.25, 0.5], [BAT.y0 + 0.25, 0.5], [yc, 0.4]]) add(bevelBox(w + 0.8, hh, d, 0.12), gun, [CX, y, zc]);
+    for (const x of [-10.4, -5.2, 0, 5.2, 10.4]) add(bevelBox(Math.abs(x) > 10 ? 0.8 : 0.4, h, d, 0.12), gun, [CX + x, yc, zc]);
+    // capot supérieur en céramique, chanfreiné, liseré orange sur l'arête arrière
+    add(bevelBox(w + 1.6, 0.45, d + 0.8, 0.18), ceram, [CX, BAT.y1 + 0.2, zc - 0.2]);
+    add(bevelBox(w + 1.2, 0.08, 0.08, 0.02), K.accent, [CX, BAT.y1 + 0.2, BAT.z1 + 0.22]);
+    // liserés de position turquoise (haut et bas de la batterie)
+    for (const y of [BAT.y1 - 0.05, BAT.y0 + 0.05]) add(bevelBox(w - 0.6, 0.07, 0.06, 0.02), tealDim, [CX, y, BAT.z1 + 0.02]);
+    for (const [x, y] of thr) recessed(x, y, 1.15, BAT.z0 + 0.4);
   }
 
   // ================================================================ silhouette : épaules, taille, section moteur
@@ -1096,8 +1198,7 @@ function atalanteExterior(ctx, E) {
     add(skinHull(st, { radial: 14, arc: [PI + 0.3, TAU - 0.3] }).geometry, K.hullDark);
     // selles du berceau (bandes de cerclage), verrous, poutres de liaison à la coque, bracons sous le ventre
     for (const z of [-45, -37, -29]) {
-      add(pod.band({ z, width: 0.8, depth: 0.16, segS: 48 }), K.service);
-      add(pod.band({ z, width: 0.22, depth: 0.22, segS: 48 }), K.mech);
+      add(pod.band({ z, width: 0.5, depth: 0.3, segS: 48 }), K.hullDark);   // cerclage noyé entre les plaques
       // joug d'arrimage : poutre de la coque par-dessus le module, verrou et tendeur sur la face externe
       add(bevelBox(8.2, 0.45, 0.9, 0.1), K.mech, [CX + s * 20.9, 3.42, z]);
       add(bevelBox(0.5, 2.2, 0.9, 0.08), K.mech, [px + s * 3.55, 2.2, z]);
@@ -1108,10 +1209,12 @@ function atalanteExterior(ctx, E) {
     }
     // panneaux du module (composite sombre), bande d'accent, trappes de service
     for (const [z0, z1] of [[-48.4, -45.8], [-44.2, -37.8], [-36.2, -29.8], [-28.2, -24]]) {
-      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: aOut, shift: s * 0.4, height: 3.6, depth: 0.08, segZ: 2, segS: 2 }), K.hullDark);
-      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: PI / 2, shift: s * 0.4, height: 3.0, depth: 0.05, segZ: 2, segS: 2 }), hullB);
+      add(pod.patch({ z0: z0 + 0.15, z1: z1 - 0.15, angle: aOut, shift: s * 0.4, height: 3.9, off: 0.008, segZ: 1, segS: 2 }), K.black);
+      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: aOut, shift: s * 0.4, height: 3.6, depth: 0.22, segZ: 2, segS: 2 }), gun);
+      add(pod.patch({ z0: z0 + 0.15, z1: z1 - 0.15, angle: PI / 2, shift: s * 0.4, height: 3.3, off: 0.008, segZ: 1, segS: 2 }), K.black);
+      add(pod.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: PI / 2, shift: s * 0.4, height: 3.0, depth: 0.22, segZ: 2, segS: 2 }), ceram);
     }
-    add(pod.strip({ z0: -51, z1: -23, angle: s > 0 ? 0.55 : PI - 0.55, width: 0.3, depth: 0.04, segZ: 6 }), K.accent);
+    add(pod.strip({ z0: -51, z1: -23, angle: s > 0 ? 0.55 : PI - 0.55, width: 0.08, depth: 0.26, segZ: 6 }), K.accent);
     // mât de capteurs avant (perche, collier, tête) et RCS de proue reportés sur le module
     const nose = V(px, -1.1, -57.5);
     add(rodBetween(nose, V(px, -1.1, -64.5), 0.16, 10), K.mech);
@@ -1122,25 +1225,27 @@ function atalanteExterior(ctx, E) {
     partsM(lightPod({ r: 0.18 }), onHull(pod, -51.4, aOut, 0, 0.02), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
   }
 
-  // ---------------------------------------------------------------- réservoirs d'ergols (section moteur)
+  // ---------------------------------------------------------------- nacelles d'ergols blindées (section moteur)
+  // les deux réservoirs cylindriques cerclés sont désormais enfermés dans des nacelles facettées (section
+  // octogonale à arêtes vives, nez en coin) : gunmetal, dos en céramique, liseré orange, pylônes conservés
   aoId = 'tank';
   const TK = { r: 2.9, y: -2.0, z0: 41, z1: 62, dx: 20.8 };
   for (const s of [-1, 1]) {
-    const tx = CX + s * TK.dx, L = TK.z1 - TK.z0;
-    add(new THREE.CylinderGeometry(TK.r, TK.r, L, 30, 1, true).rotateX(PI / 2), K.hull, [tx, TK.y, (TK.z0 + TK.z1) / 2]);
-    add(new THREE.SphereGeometry(TK.r, 30, 7, 0, TAU, 0, PI / 2).rotateX(-PI / 2), K.hull, [tx, TK.y, TK.z0]);
-    add(new THREE.SphereGeometry(TK.r, 30, 5, 0, TAU, 0, PI / 2).rotateX(PI / 2), K.hull, [tx, TK.y, TK.z1]);
-    add(new THREE.CylinderGeometry(0.5, 0.5, 0.5, 14).rotateX(PI / 2), K.mech, [tx, TK.y, TK.z0 - TK.r - 0.15]);   // piquage avant
-    for (const z of [47.7, 55.3]) add(new THREE.CylinderGeometry(TK.r + 0.03, TK.r + 0.03, 0.14, 30, 1, true).rotateX(PI / 2), K.mech, [tx, TK.y, z]);   // soudures
+    const tx = CX + s * TK.dx;
+    const NS = (z, k, steps) => ({ x: tx, z, y: TK.y, w: 0.5 + 2.9 * k, tw: 0.4 + 2.5 * k, h: 0.5 + 2.7 * k, hb: 0.5 + 3.0 * k, c: 0.25 + 1.05 * k, r: 0.03, steps });
+    const nac = skinHull([NS(36.6, 0.12, 2), NS(41.6, 1, 1), NS(61.0, 1, 1), NS(64.4, 0.9)], { radial: 28, smooth: false, crease: 0.5, cap0: true, cap1: true });
+    add(nac.geometry, gun); add(nac.cap0, K.hullDark); add(nac.cap1, K.service);
+    add(nac.patch({ z0: 41.2, z1: 61.4, angle: PI / 2, height: 4.9, off: 0.008, segZ: 1, segS: 4 }), K.black);
+    add(nac.raised({ z0: 41.6, z1: 61.0, angle: PI / 2, height: 4.6, depth: 0.22, segZ: 3, segS: 4 }), ceram);
+    add(nac.raised({ z0: 42.4, z1: 60.2, angle: s > 0 ? 0.42 : PI - 0.42, height: 0.08, base: 0, depth: 0.26, segZ: 2, segS: 1 }), K.accent);
+    for (const z of [49.0, 53.6]) add(nac.patch({ z0: z - 0.1, z1: z + 0.1, a0: -PI / 2 + 0.01, a1: 1.5 * PI - 0.01, off: 0.01, segZ: 1, segS: 28 }), K.black);   // joints d'ombre
+    add(new THREE.CylinderGeometry(0.5, 0.5, 0.5, 14).rotateX(PI / 2), K.mech, [tx, TK.y, 36.4]);   // piquage avant
     for (const z of [43.5, 51.5, 59.5]) {
-      add(new THREE.CylinderGeometry(TK.r + 0.12, TK.r + 0.12, 0.7, 30, 1, true).rotateX(PI / 2), K.service, [tx, TK.y, z]);   // selle
-      add(new THREE.TorusGeometry(TK.r + 0.12, 0.09, 6, 30), K.hazard, [tx, TK.y, z - 0.42]);
       add(bevelBox(3.3, 0.9, 1.0, 0.1), K.mech, [CX + s * 17.35, 0.1, z]);                                       // pylône haut
       add(rodBetween(V(CX + s * 14.6, -2.5, z), V(tx - s * 1.9, TK.y - 2.0, z), 0.22, 8), K.mech);                // bracon bas
     }
-    // gaine d'isolation (bande composite sur le dessus) et conduite d'alimentation vers le bouclier arrière
-    add(new THREE.CylinderGeometry(TK.r + 0.05, TK.r + 0.05, L - 1.0, 12, 1, true, PI - 0.6, 1.2).rotateX(PI / 2), K.hullDark, [tx, TK.y, (TK.z0 + TK.z1) / 2]);
     add(rodBetween(V(tx - s * 1.6, TK.y + 2.3, 60.2), V(CX + s * 14.2, 2.6, 62.6), 0.2, 8), K.mech);
+    partsM(lightPod({ r: 0.16 }), onHull(nac, 44, s > 0 ? 0 : PI, 0, 0.02), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
   }
 
   // ---------------------------------------------------------------- couronne de poussée (bâti moteur élargi)
@@ -1161,8 +1266,8 @@ function atalanteExterior(ctx, E) {
   // couronne de verniers : quatre moteurs d'appoint aux angles de la face arrière
   const aux = [[-13.8, 10.0], [13.8, 10.0], [-15.0, -3.2], [15.0, -3.2]];
   for (const [x, y] of aux) {
-    parts(nozzle({ rt: 0.5, re: 1.25, len: 2.8, wall: 0.06, seg: 20, rings: 6, mount: 0.6, bands: 1, gimbal: false }), [CX + x, y, 67.35]);
-    add(new THREE.TorusGeometry(1.5, 0.12, 6, 28), K.bare, [CX + x, y, 67.33]);
+    for (const [dx, dy, w, h] of [[0, 1.45, 3.2, 0.3], [0, -1.45, 3.2, 0.3], [1.45, 0, 0.3, 2.6], [-1.45, 0, 0.3, 2.6]]) add(bevelBox(w, h, 1.1, 0.08), gun, [CX + x + dx, y + dy, 67.8]);   // bossage carré
+    recessed(x, y, 1.0, 67.25);
   }
   for (const s of [-1, 1]) {
     parts(antenna({ type: 'mast', h: 4.6 }), [CX + s * 9.5, 13.6, 65.2]);
@@ -1190,7 +1295,7 @@ function atalanteExterior(ctx, E) {
   for (const s of [-1, 1]) {
     for (const dx of [-1.0, 1.0]) add(bevelBox(0.3, 0.3, 16.9, 0.05), K.mech, [CX + s * 3.65 + dx, 15.05, -11.4]);
     [-16.9, -11.4, -5.9].forEach((z, i) => {
-      const x = CX + s * 3.65, m = [K.service, hullB, K.hullDark, K.accent, K.service, hullB][i + (s > 0 ? 3 : 0)];
+      const x = CX + s * 3.65, m = [K.service, hullB, K.hullDark, gun, K.service, hullB][i + (s > 0 ? 3 : 0)];
       add(bevelBox(2.5, 2.5, 5.2, 0.1), m, [x, 16.45, z]);
       for (const sx of [-1, 1]) add(bevelBox(0.06, 2.0, 4.5, 0.02), K.hullDark, [x + sx * 1.27, 16.45, z]);
       for (const dz of [-1.4, 1.4]) {
@@ -1268,8 +1373,8 @@ function atalanteExterior(ctx, E) {
       // blocs bas déplacés sur les modules d'épaule et la couronne moteur (ils tireraient dans les réservoirs)
       partsM(rcsBlock({ size: 1.2, dirs: z < 0 ? ['+y', '+x', '-x', '-z'] : ['+y', '+x', '-x'] }), onHull(hull, z, s > 0 ? 0.33 : PI - 0.33, 0, 0.02));
     }
-    partsM(lightPod({ r: 0.22 }), onHull(refM, -46.2, aM(s, 7.4)), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
-    partsM(lightPod({ r: 0.16 }), onHull(refS, -41.8, aS(s, 13.6)), { mech: K.mech, lens: strobe });
+    partsM(lightPod({ r: 0.22 }), onHull(refM, -44.6, aM(s, 8.9), 0, 0.3), { mech: K.mech, lens: s < 0 ? navRed : navGreen });
+    partsM(lightPod({ r: 0.16 }), onHull(refS, -41.6, aS(s, 13.2), 0, 0.33), { mech: K.mech, lens: strobe });
   }
   partsM(lightPod({ r: 0.2 }), new THREE.Matrix4().makeTranslation(CX, 13.62, 65.2), { mech: K.mech, lens: K.lensWhite });
   partsM(lightPod({ r: 0.2 }), new THREE.Matrix4().compose(V(CX, -4.5, 7.93), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), PI), V(1, 1, 1)), { mech: K.mech, lens: navRed });
@@ -1290,10 +1395,7 @@ function atalanteExterior(ctx, E) {
   }
 
   // ================================================================ panneaux de ton voisin (damier irrégulier, A-2)
-  for (const s of [-1, 1]) {
-    for (const [z0, z1, k] of [[6.5, 15, 0], [16, 27.5, 1], [29, 40.5, 0], [43.5, 53, 1]]) if ((k + (s > 0 ? 1 : 0)) % 2 === 0) add(refM.raised({ z0, z1, angle: PI / 2, shift: -s * 11.6, height: 4.4, depth: 0.025, segZ: 3, segS: 3 }), hullB);
-    for (const [z0, z1] of s > 0 ? [[-19.5, -11], [-36, -28]] : [[-8, -3.4], [-27, -19.5]]) add(refS.raised({ z0, z1, angle: PI / 2, shift: -s * 11.5, height: 2.6, depth: 0.025, segZ: 2, segS: 2 }), hullB);
-  }
+  // (damier du pont et du toit du château remplacé par les plaques de blindage)
   add(bowRef.raised({ z0: -58, z1: -52.5, angle: PI / 2, height: 7, depth: 0.025, segZ: 4, segS: 4 }), hullB);
 
   // ================================================================ repères d'échelle (A-4) : trappes EVA, mains courantes
@@ -1325,10 +1427,11 @@ function atalanteExterior(ctx, E) {
 
   // ================================================================ livrée (atlas unique)
   const Lv = new LiveryAtlas({ ppm: 30, accent: '#8f2f20', wear: 0.5, seed: 4471 });
-  const ink = '#25282b';
-  const rName = Lv.region(14, 2.5, (d) => d.text('ATALANTE', 7, 0.08, 2.05, { color: ink, align: 'center', spacing: 0.1 }));
-  const rNavy = Lv.region(14, 0.5, (d) => d.text('MARINE DE HALDEN · ESCORTE DE CONVOI', 7, 0.06, 0.36, { color: '#3a3e42', weight: 600, align: 'center', spacing: 0.12 }));
-  const rReg = Lv.region(9.4, 1.5, (d) => d.text('HT-4471', 4.7, 0.06, 1.36, { color: ink, align: 'center', spacing: 0.08 }));
+  const ink = '#3a3f44', light = '#c9ccc8';
+  // marquage fin : capitales légères très espacées, filet orange dessous (plus de pochoir massif)
+  const rName = Lv.region(14, 1.5, (d) => { d.text('ATALANTE', 7, 0.35, 0.75, { color: ink, weight: 400, align: 'center', spacing: 0.55, fit: 13.4 }); d.rect(2.2, 0.12, 9.6, 0.05, '#e0662a'); });
+  const rNavy = Lv.region(14, 0.5, (d) => d.text('MARINE DE HALDEN · ESCORTE DE CONVOI', 7, 0.08, 0.3, { color: '#5a5f64', weight: 600, align: 'center', spacing: 0.14 }));
+  const rReg = Lv.region(9.4, 1.5, (d) => d.text('HT-4471', 4.7, 0.45, 0.55, { color: ink, weight: 400, align: 'center', spacing: 0.3 }));
   const rNum = Lv.region(5.4, 4.2, (d) => d.text('71', 2.7, 0.1, 4.0, { color: ink, align: 'center', spacing: 0.04 }));
   const rStripe = Lv.region(28, 0.6, (d) => { d.stripe(0.3, 0.26, d.accent); d.stripe(0.06, 0.1, d.accent); });
   const rChevV = Lv.region(0.4, 6.4, (d) => d.chevrons(0, 0, 0.4, 6.4, { pitch: 0.26 }));
@@ -1338,7 +1441,7 @@ function atalanteExterior(ctx, E) {
   // petits marquages (sans usure : texte < 0,25 m) : trappes EVA, numéros de couple
   const rEva = eva.map((e) => Lv.region(1.5, 0.34, (d) => { d.chevrons(0, 0, 0.34, 0.34, { pitch: 0.1 }); d.rect(0.38, 0, 1.12, 0.34, ink); d.text(`SAS EVA ${e.n}`, 0.94, 0.07, 0.2, { color: '#e7c23a', align: 'center', fit: 1.05 }); }));
   const frames = [-38, -31, -14, 0, 17, 36.5, 54];
-  const rFrame = frames.map((z) => Lv.region(1.0, 0.26, (d) => d.text(`COUPLE ${String(Math.round(z + 80)).padStart(3, '0')}`, 0.5, 0.04, 0.17, { color: '#2c2f32', align: 'center', weight: 600, fit: 0.95 })));
+  const rFrame = frames.map((z) => Lv.region(1.0, 0.26, (d) => d.text(`COUPLE ${String(Math.round(z + 80)).padStart(3, '0')}`, 0.5, 0.04, 0.17, { color: '#4a4f54', align: 'center', weight: 600, fit: 0.95 })));
   const rStep = Lv.region(2.2, 0.3, (d) => d.text('NE PAS MARCHER', 1.1, 0.05, 0.2, { color: '#7a2a20', align: 'center', fit: 2.1 }));
   const rPod = [1, 2].map((n) => Lv.region(6.6, 0.5, (d) => d.text(`MODULE DE MISSION ${n}`, 3.3, 0.07, 0.34, { color: ink, align: 'center', spacing: 0.1, fit: 6.4 })));
   // suie (A-6) : taches radiales autour des tuyères et des RCS
@@ -1350,26 +1453,23 @@ function atalanteExterior(ctx, E) {
     const R = (y0, y1) => (s > 0 ? { a0: aM(1, y0), a1: aM(1, y1) } : { a0: aM(-1, y1), a1: aM(-1, y0) });
     const RS = (y0, y1) => (s > 0 ? { a0: aS(1, y0), a1: aS(1, y1) } : { a0: aS(-1, y1), a1: aS(-1, y0) });
     const [nz0, nz1] = s > 0 ? [1.4, 15.4] : [37.6, 51.6];
-    decal(refM.patch({ z0: nz0, z1: nz1, ...R(4.95, 7.45), uv: rName.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
-    decal(refM.patch({ z0: nz0, z1: nz1, ...R(4.35, 4.85), uv: rNavy.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
+    decal(refM.patch({ z0: nz0, z1: nz1, ...R(5.5, 7.0), uv: rName.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
+    decal(refM.patch({ z0: nz0, z1: nz1, ...R(4.65, 5.15), uv: rNavy.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
     decal(refS.patch({ z0: -41.2, z1: -31.8, ...RS(10.45, 11.95), uv: rReg.uv, readable: true, segZ: 6, segS: 2, off: 0.09 }));
-    decal(bowRef.patch({ z0: -64.4, z1: -60.3, angle: s > 0 ? 0 : PI, shift: s * -0.1, height: 3.2, uv: rNum.uv, readable: true, segZ: 10, segS: 6, off: 0.02 }));
-    decal(refM.patch({ z0: -45.6, z1: 56.4, ...R(7.8, 8.4), uv: rStripe.uv, readable: true, segZ: 40, segS: 2, off: 0.02 }));
     decal(aftRef.patch({ z0: 58.4, z1: 62.6, angle: s > 0 ? 0 : PI, shift: s * -1.6, height: 0.62, uv: rThr.uv, readable: true, segZ: 6, segS: 2, off: 0.02 }));
     for (const [z, h] of [[-47.5, bowRef], [58.5, aftRef]]) decal(h.patch({ z0: z - 0.8, z1: z + 0.8, angle: s > 0 ? 0 : PI, shift: s * 3.5, height: 0.42, uv: rRcs.uv, readable: true, segZ: 2, segS: 2, off: 0.02 }));
   }
-  decal(bowRef.patch({ z0: -49.9, z1: -45.9, angle: PI / 2, height: 4.2, uv: rNum.uv, readable: true, up: [0, 0, -1], segZ: 6, segS: 6, off: 0.02 }));
+  void rNum; void rStripe;
   eva.forEach((e, i) => decal(e.hull.patch({ z0: e.z, z1: e.z + 1.5, angle: e.ang, shift: 0.55, height: 0.34, uv: rEva[i].uv, readable: true, segZ: 2, segS: 1, off: 0.02 })));
   for (const s of [-1, 1]) {
-    frames.forEach((z, i) => decal(refM.patch({ z0: z + 0.4, z1: z + 1.4, ...(s > 0 ? { a0: aM(1, 8.55), a1: aM(1, 8.81) } : { a0: aM(-1, 8.81), a1: aM(-1, 8.55) }), uv: rFrame[i].uv, readable: true, segZ: 2, segS: 1, off: 0.02 })));
+    frames.forEach((z, i) => { if ((s < 0 && z === 0) || (s > 0 && z === -38)) return; decal(refM.patch({ z0: z + 0.4, z1: z + 1.4, ...(s > 0 ? { a0: aM(1, 7.48), a1: aM(1, 7.74) } : { a0: aM(-1, 8.56), a1: aM(-1, 8.3) }), uv: rFrame[i].uv, readable: true, segZ: 2, segS: 1, off: 0.02 })); });
     // « NE PAS MARCHER » sur les ailerons radiateurs (face intérieure, près de l'emplanture)
     const g = planeDecal(2.2, 0.3, rStep.uv); g.rotateY(-s * PI / 2); g.rotateZ(-s * 0.42);
     add(g, LM, [CX + s * (15.2 + Math.sin(0.42) * 1.2) - s * 0.135, 9.75 + Math.cos(0.42) * 1.2, 38]);
     for (const [z, h] of [[-47.5, bowRef], [58.5, aftRef]]) for (const a of s > 0 ? [0.33] : [PI - 0.33]) decal(h.patch({ z0: z - 0.95, z1: z + 0.95, angle: a, height: 1.9, uv: rSoot.uv, segZ: 3, segS: 3, off: 0.015 }));
   }
   // bouclier arrière : suie autour de chaque tuyère (décalcomanies planes sur le culot, z 67,5)
-  for (const [x, y, w] of [[0, 4.4, 7.2], [-8, 3.0, 5.4], [8, 3.0, 5.4], [-9.4, 7.0, 2.2], [9.4, 7.0, 2.2], [-4.6, -0.1, 2.2], [4.6, -0.1, 2.2]]) add(planeDecal(w, w, rSoot.uv), LM, [CX + x, y, 67.53]);
-  for (const [x, y] of aux) add(planeDecal(3.0, 3.0, rSoot.uv), LM, [CX + x, y, 67.32]);
+  for (const [x, y] of aux) add(planeDecal(4.2, 4.2, rSoot.uv), LM, [CX + x, y, 67.32]);
   for (const { pod, s, aOut } of pods) decal(pod.patch({ z0: -44.4, z1: -37.8, angle: aOut, shift: s * 2.75, height: 0.5, uv: rPod[s > 0 ? 0 : 1].uv, readable: true, segZ: 4, segS: 1, off: 0.02 }));
   // marquage du sas : chevrons autour du collier, plaque d'identification
   {
@@ -1387,7 +1487,9 @@ function atalanteExterior(ctx, E) {
     { id: 'keel', min: [CX - 8.6, -4.5, -53], max: [CX + 8.6, -2.2, -12], r: 3, k: 0.6 },
     { id: 'keel', min: [CX - 8.6, -4.5, 22], max: [CX + 8.6, -2.2, 52], r: 3, k: 0.6 },
     ...[-1, 1].map((s) => ({ id: 'pod', min: [CX + s * 21.4 - 3.5, -6.0, -57.5], max: [CX + s * 21.4 + 3.5, 3.4, -22], r: 3, k: 0.6 })),
-    ...[-1, 1].map((s) => ({ id: 'tank', min: [CX + s * 20.8 - 2.9, -4.9, 38.1], max: [CX + s * 20.8 + 2.9, 0.9, 64.9], r: 2.5, k: 0.55 })),
+    ...[-1, 1].map((s) => ({ id: 'tank', min: [CX + s * 20.8 - 3.4, -5.0, 36.6], max: [CX + s * 20.8 + 3.4, 1.2, 64.4], r: 2.5, k: 0.55 })),
+    ...[-1, 1].map((s) => ({ id: 'ears', min: [s > 0 ? CX + 12 : CX - 15.2, 8.9, -47.2], max: [s > 0 ? CX + 15.2 : CX - 12, 15.35, -42.3], r: 2, k: 0.45 })),
+    ...[-1, 1].map((s) => ({ id: 'chine', min: [s > 0 ? CX + 13.5 : CX - 15.2, 3.3, -60], max: [s > 0 ? CX + 15.2 : CX - 13.5, 4.6, -46.2], r: 1.2, k: 0.35 })),
     { id: 'crown', min: [CX - 18.5, 7.4, 63], max: [CX + 18.5, 13.6, 67.3], r: 2.5, k: 0.5 },
     { id: 'crown', min: [CX - 22.5, -7.0, 63], max: [CX + 22.5, -0.2, 67.3], r: 2.5, k: 0.5 },
     ...[-1, 1].map((s) => ({ id: 'crown', min: [s > 0 ? CX + 10.2 : CX - 22.5, -0.2, 63], max: [s > 0 ? CX + 22.5 : CX - 10.2, 7.4, 67.3], r: 2.5, k: 0.5 })),
@@ -1397,7 +1499,7 @@ function atalanteExterior(ctx, E) {
     { id: 'spine', min: [CX + 4.5, 9.8, 21.7], max: [CX + 8.7, 11.6, 53.3], r: 2, k: 0.5 },
     { id: 'fin', min: [CX - 18.5, 9.75, 28.5], max: [CX - 15.2, 17.1, 47.5], r: 3, k: 0.5 },
     { id: 'fin', min: [CX + 15.2, 9.75, 28.5], max: [CX + 18.5, 17.1, 47.5], r: 3, k: 0.5 },
-    { id: 'stern', min: [CX - 11, -1.2, 67.5], max: [CX + 11, 8.3, 70], r: 3, k: 0.6 },
+    { id: 'stern', min: [CX - 11.2, -0.6, 67.45], max: [CX + 11.2, 8.25, 69.3], r: 2.5, k: 0.6 },
     { id: 'dock', min: [63, -1.8, -14], max: [65.8, 5.6, -4], r: 2.5, k: 0.6 },
     ...[-22, 2, 50].map((z) => ({ id: 'dock', min: [36, 6.3, z - 1.6], max: [64.9, 9.4, z + 1.6], r: 2, k: 0.5 })),
   ];

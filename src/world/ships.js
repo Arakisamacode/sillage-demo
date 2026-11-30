@@ -925,9 +925,17 @@ function buildMulet(ctx) {
   const pad = PADS.p3;
   const S = new ShipCtx(ctx, pad, 'mulet');
   const { mats } = ctx;
-  const K = kitMaterials(mats, { hull: 0xbdbab0, dark: 0x30343a, accent: 0xd0601a });
-  // nez de cabine en laque lisse (M-4) ; verre Fresnel sans métal (M-2) ; tuyères éteintes au sol (M-9)
-  const noseM = mats.paint(0xbdbab0, { kind: 'smooth', uv: 1, grime: 0.75, scratch: 0.7, rust: 0.04, floor: 0.5, ns: 0.8 });
+  // « utilitaire industriel moderne » (charte DA : gunmetal dominant 60/40, plaques épaisses de 12 cm vissées
+  // par 4 points, joint de retrait sombre, liseré ambre semi-émissif, propulseurs noyés à 2 anneaux turquoise)
+  const K = kitMaterials(mats, { hull: 0x4a5056, dark: 0x2a2f33, accent: 0xe8962a, service: 0x3a3f44, key: 'mulet2' });
+  K.hull = mats.paint(0x4a5056, { kind: 'wide', uv: 1, grime: 0.95, scratch: 0.9, rust: 0.06, floor: 0.5, ns: 0.7, k: 'mulet2skin' });
+  K.black = mats.cache.mulet2_recess || (mats.cache.mulet2_recess = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.8, metalness: 0.3 }));
+  K.accent = mats.cache.mulet2_trim || (mats.cache.mulet2_trim = new THREE.MeshStandardMaterial({ color: 0xe8962a, roughness: 0.45, metalness: 0.1, emissive: 0xe8962a, emissiveIntensity: 0.6 }));
+  const plateO = mats.paint(0xc9ccc8, { kind: 'smooth', uv: 1, grime: 0.9, scratch: 0.9, rust: 0.04, floor: 0.5, ns: 0.6, k: 'mulet2C' });   // céramique
+  const plateG = mats.paint(0x3a3f44, { kind: 'smooth', uv: 1, grime: 0.9, scratch: 0.9, rust: 0.04, floor: 0.5, ns: 0.6, k: 'mulet2G' });   // gunmetal
+  const teal = mats.emissive(0x4fe0d2, 3.0), tealDim = mats.emissive(0x4fe0d2, 1.6);   // anneaux de propulseur (veille)
+  // nez de cabine en céramique lisse (M-4) ; verre Fresnel sans métal (M-2) ; tuyères éteintes au sol (M-9)
+  const noseM = mats.paint(0xc9c6be, { kind: 'smooth', uv: 1, grime: 0.6, scratch: 0.5, rust: 0.0, floor: 0.5, ns: 0.8 });
   const glass = shipGlass(mats, false);
   const NZ = nozzleMaterials(mats, { glow: 0x9cc4ff, idle: 0.0, key: 'mulet' });
   NZ.glow.color.setRGB(0.02, 0.025, 0.03); NZ.inner.emissiveIntensity = 0; // moteurs coupés : col sombre
@@ -937,9 +945,9 @@ function buildMulet(ctx) {
 
   // ---------------------------------------------------------------- livrée (régions déclarées d'abord)
   const L = new LiveryAtlas({ ppm: 40, accent: '#d0601a', wear: 0.55, seed: 2207 });
-  const rStripe = L.region(22.5, 0.5, (d) => { d.stripe(0.16, 0.3, d.accent); d.stripe(0.02, 0.07, '#25282b'); });
-  const rReg = L.region(8.5, 0.9, (d) => d.text('MULET H4 · HT-2207', 0.05, 0.12, 0.66, { color: '#26292c', spacing: 0.06 }));
-  const rOp = L.region(7, 0.34, (d) => d.text('SILLAGE ORBITAL LOGISTICS — HALDEN-7', 0.05, 0.05, 0.24, { color: '#3a3e42', weight: 600, spacing: 0.1 }));
+  const rStripe = L.region(22.5, 0.5, (d) => { d.stripe(0.2, 0.06, d.accent); });
+  const rReg = L.region(8.5, 0.9, (d) => d.text('MULET H4 · HT-2207', 0.05, 0.2, 0.5, { color: '#d8d5cc', weight: 500, spacing: 0.2 }));
+  const rOp = L.region(7, 0.34, (d) => d.text('SILLAGE ORBITAL LOGISTICS — HALDEN-7', 0.05, 0.05, 0.24, { color: '#9da2a6', weight: 600, spacing: 0.1 }));
   const rCab = L.region(2.6, 1.5, (d) => {
     const c = d.ctx, k = d.px, H = 1.5 * k;
     c.fillStyle = d.accent; c.beginPath(); c.moveTo(0, H); c.lineTo(2.6 * k, H); c.lineTo(2.6 * k, 0.25 * k); c.lineTo(2.2 * k, 0); c.lineTo(0, 0); c.fill();
@@ -973,16 +981,28 @@ function buildMulet(ctx) {
   S.add(spineBot.cap1, K.service);
   const sp = spineTop; // surface de référence (patchs)
   // nervures structurelles (cadres) et liston de flanc
-  for (const z of [-7.4, -1.4, 4.6, 10.6]) S.add(sp.band({ z, width: 0.42, depth: 0.07, a0: -0.75, a1: RX + 0.75 }), K.service);
+  // plaques de blindage étagées (remplacent les nervures régulières) : orange en haut de flanc à l'arrière,
+  // gunmetal à l'avant (sous l'immatriculation), joint d'ombre noir, liseré orange, second gradin
+  for (const s of [1, -1]) {
+    const side = s > 0 ? 0 : RX;
+    const plate = (z0, z1, shift, height, m, o = {}) => {
+      const d = o.depth ?? 0.12;
+      S.add(sp.patch({ z0: z0 - 0.05, z1: z1 + 0.05, angle: side, shift: s * shift, height: height + 0.1, off: 0.004, segZ: 1, segS: 3 }), K.black);
+      S.add(sp.raised({ z0, z1, angle: side, shift: s * shift, height, depth: d, segZ: 2, segS: 3 }), m);
+      // quatre vis apparentes (charte : plaques vissées, pas de rivets en ligne)
+      for (const zz of [z0 + 0.22, z1 - 0.22]) for (const k of [-1, 1]) { const q = hullPose(sp, zz, side, s * (shift + k * (height / 2 - 0.2)), d); S.add(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 6), K.mech, q.pos, q.rot, { cast: false }); }
+      if (o.lis) S.add(sp.raised({ z0: z0 + 0.5, z1: z1 - 0.5, angle: side, shift: s * (shift + o.lis * (height / 2 - 0.06)), height: 0.05, base: d, depth: 0.015, segZ: 2, segS: 1 }), K.accent);
+    };
+    plate(3.0, 8.4, 1.75, 2.0, plateO, { lis: -1 });
+    plate(8.9, 14.4, 1.75, 2.0, plateO, { lis: -1 });
+    plate(-8.6, 2.4, 2.75, 0.8, plateG);
+    plate(-8.6, -2.0, -1.05, 1.0, plateG, { depth: 0.1 });
+    plate(-1.4, 2.4, -1.05, 1.0, plateG, { depth: 0.1 });
+    plate(11.4, 14.2, -1.05, 1.0, plateG, { depth: 0.1 });
+  }
   for (const z of [-9.2, 15.15]) S.add(sp.band({ z, width: 0.5, depth: 0.09, a0: -0.75, a1: RX + 0.75 }), K.service);
   for (const a of [-WAIST + 0.02, RX + WAIST - 0.02]) S.add(sp.strip({ z0: -8.6, z1: 14.9, angle: a, width: 0.22, depth: 0.08 }), K.service);
   // trappes et panneaux composites rapportés
-  for (const s of [1, -1]) {
-    const a = s > 0 ? 0.05 : RX - 0.05;
-    for (const [z0, z1, h, sh] of [[-6.4, -4.6, 1.1, -0.7], [0.2, 2.6, 0.8, -0.7], [11.6, 13.8, 0.9, -0.7]]) {
-      S.add(sp.raised({ z0, z1, angle: a, height: h, shift: sh * s, depth: 0.035, segZ: 2, segS: 2 }), K.hullDark);
-    }
-  }
   // gaines de train sous le ventre
   for (const s of [-1, 1]) S.add(spineBot.raised({ z0: 8.7, z1: 11.3, angle: -RX / 2, height: 1.2, shift: s * 3.8, depth: 0.05, segZ: 2, segS: 2 }), K.service);
 
@@ -1110,11 +1130,13 @@ function buildMulet(ctx) {
     S.add(nac.geometry, K.hull);
     S.add(nac.cap1, K.mech);
     // bande orange de livrée, radôme de capteur et prise de radiateur latérale
-    S.add(cowl.band({ z: 3.05, width: 0.55, depth: 0.025 }), K.accent);
+    S.add(cowl.band({ z: 3.05, width: 0.1, depth: 0.025 }), K.accent);
     S.add(new THREE.SphereGeometry(0.2, 14, 8), K.hullDark, [nx, ny, 1.62]);
     { const q = hullPose(cowl, 2.75, s > 0 ? 0.15 : RX - 0.15, 0, 0.0); S.parts(ventPanel(0.55, 0.35, 0.05), M, q.pos, q.rot); }
     // cerclages, panneau composite inférieur, trappes de maintenance
-    for (const z of [4.3, 7.2, 10.1]) S.add(nac.band({ z, width: 0.22, depth: 0.05 }), K.service);
+    S.add(nac.patch({ z0: 3.85, z1: 10.45, angle: RX / 2, height: 1.9, off: 0.004, segZ: 1, segS: 4 }), K.black);
+    S.add(nac.raised({ z0: 4.0, z1: 10.3, angle: RX / 2, height: 1.7, depth: 0.12, segZ: 3, segS: 4 }), plateO);
+    S.add(nac.raised({ z0: 4.2, z1: 10.1, angle: s > 0 ? 0.62 : RX - 0.62, height: 0.05, depth: 0.12, segZ: 2, segS: 1 }), K.accent);
     S.add(nac.patch({ z0: 3.7, z1: 10.9, a0: RX + 0.5, a1: 2 * RX - 0.5, off: 0.006, segZ: 12, segS: 8, metric: true }), K.hullDark);
     S.add(nac.raised({ z0: 5.0, z1: 6.6, angle: s > 0 ? 0.2 : RX - 0.2, height: 0.9, depth: 0.03, segZ: 2, segS: 3 }), K.hullDark);
     S.parts(ventPanel(0.9, 1.4, 0.07), M, [nx, ny + 1.42, 8.8]);
@@ -1124,9 +1146,12 @@ function buildMulet(ctx) {
     S.add(bevelBox(2.2, 0.5, 7.0, 0.12), K.hullDark, [px, 5.0, 7.2]);
     S.parts(radiator({ len: 5.2, h: 0.42, n: 8, w: 1.2 }), M, [s * 5.6, 6.2, 7.4]);
     // tuyère principale
-    S.parts(bellNozzle({ rt: 0.46, re: 1.08, len: 2.5, wall: 0.055, seg: 40, mount: 0.75, bands: 2 }), M, [nx, ny, 13.15]);
-    // bouclier thermique arrière (anneau en métal nu, teinté)
-    S.add(nac.band({ z: 12.3, width: 0.3, depth: 0.04 }), K.bare);
+    // propulseur noyé : jupe gunmetal prolongeant la nacelle, tuyère courte en retrait, deux anneaux turquoise
+    S.add(new THREE.CylinderGeometry(1.02, 0.98, 0.9, 32, 1, true).rotateX(Math.PI / 2), K.hullDark, [nx, ny, 12.95]);
+    S.add(new THREE.TorusGeometry(1.0, 0.07, 5, 32), K.frame, [nx, ny, 13.4]);
+    S.parts(bellNozzle({ rt: 0.45, re: 0.82, len: 0.75, wall: 0.05, seg: 28, rings: 4, mount: 0, bands: 0, gimbal: false }).filter((p) => p.role !== 'glow'), M, [nx, ny, 12.55]);
+    S.add(new THREE.TorusGeometry(0.9, 0.04, 5, 32), teal, [nx, ny, 13.36], null, { cast: false });
+    S.add(new THREE.TorusGeometry(0.5, 0.035, 4, 28), tealDim, [nx, ny, 12.9], null, { cast: false });
     // livrée nacelle
     decal(nac.patch({ z0: 7.6, z1: 11.1, angle: s > 0 ? 0.35 : RX - 0.35, height: 0.55, uv: rBlast.uv, readable: true, segZ: 6, segS: 2 }));
     // feux de position (bâbord rouge, tribord vert) en bout de nacelle
@@ -1158,7 +1183,7 @@ function buildMulet(ctx) {
   // ---------------------------------------------------------------- livrée (décalcomanies conformes)
   for (const s of [1, -1]) {
     const side = s > 0 ? 0 : RX;
-    decal(sp.patch({ z0: -7.9, z1: 14.6, angle: side, shift: s * 2.1, height: 0.5, uv: rStripe.uv, readable: true, segZ: 8, segS: 2 }));
+    decal(sp.patch({ z0: -7.9, z1: 2.3, angle: side, shift: s * 2.05, height: 0.5, uv: rStripe.uv, readable: true, segZ: 8, segS: 2 }));
     decal(sp.patch({ z0: -6.6, z1: 1.9, angle: side, shift: s * 1.2, height: 0.9, uv: rReg.uv, readable: true, segZ: 6, segS: 2 }));
     decal(sp.patch({ z0: -6.6, z1: 0.4, angle: side, shift: s * 0.45, height: 0.34, uv: rOp.uv, readable: true, segZ: 6, segS: 2 }));
     decal(cab.patch({ z0: -14.9, z1: -12.3, angle: side, shift: s * -0.55, height: 1.5, uv: rCab.uv, readable: true, segZ: 8, segS: 4 }));
