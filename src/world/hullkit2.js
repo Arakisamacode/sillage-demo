@@ -1369,6 +1369,13 @@ export function planeDecal(w, h, uv) {
 // =====================================================================================================
 
 /** palette de la flotte (cf. CHARTE.md §1) */
+/**
+ * Finition des plaques (retour joueur : les plaques épaisses « posées » faisaient rapporté).
+ * Les plaques sont désormais AFFLEURANTES : relief et joint plafonnés ici, quelles que soient les options
+ * passées par les vaisseaux. Le découpage reste lisible par les joints fins et les deux tons céramique/gunmetal.
+ */
+export const PLATE_FINISH = { tMax: 0.014, bMax: 0.006, gapMax: 0.012 };
+
 export const FLEET = {
   ceramic: 0xc9ccc8, ceramicWarm: 0xd6d4cc, ceramicCool: 0xb8bdbf,
   gunmetal: 0x3a3f44, recess: 0x15181b,
@@ -1503,7 +1510,7 @@ function plateOutline(o) {
  * (aplat sombre débordant de `gap` sous la plaque : le joint visible tout autour).
  */
 export function armorPlate(o = {}) {
-  const t = o.t ?? 0.08, b = Math.min(o.b ?? t * 0.35, t * 0.45), gap = o.gap ?? 0.04;
+  const t = Math.min(o.t ?? 0.08, PLATE_FINISH.tMax), b = Math.min(o.b ?? t * 0.35, t * 0.45, PLATE_FINISH.bMax), gap = Math.min(o.gap ?? 0.04, PLATE_FINISH.gapMax);
   const out = plateOutline(o);
   const inner = offsetPoly(out, -b);
   const shape = new THREE.Shape(inner.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -1530,7 +1537,7 @@ export function armorPlate(o = {}) {
  */
 export function hullArmorPlate(hull, o) {
   const { plan, T, M, ang, L, wMax } = plateLayout(o);
-  const t = o.t ?? 0.07, b = Math.min(o.b ?? t * 0.4, L * 0.2), base = o.base ?? 0, gap = o.gap ?? 0.04, tex = o.tex ?? 1;
+  const t = Math.min(o.t ?? 0.07, PLATE_FINISH.tMax), b = Math.min(o.b ?? t * 0.4, L * 0.2, PLATE_FINISH.bMax), base = o.base ?? 0, gap = Math.min(o.gap ?? 0.04, PLATE_FINISH.gapMax), tex = o.tex ?? 1;
   // grilles : dessous (contour complet), dessus (contour rentré de b), joint (contour élargi de gap)
   const bot = plateGrid(hull, ang, plan, T, M, 0, base);
   const top = plateGrid(hull, ang, plan, T, M, b, base + t);
