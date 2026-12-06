@@ -1439,9 +1439,9 @@ function quadGeo(a, b, c, d) {
 }
 
 // =============================================================================== aides locales (Faucon « haute techno »)
-// Langage de la charte DA (scratchpad/look/da/CHARTE.md) : plaques épaisses chanfreinées sur une peau gunmetal,
-// joint sombre autour de chaque plaque, liserés orange semi-émissifs sur les arêtes d'attaque, propulseurs
-// encastrés à anneaux turquoise. Helpers au niveau du module (aucune fermeture conservée après la construction).
+// Vague 3 « formes neuves, finition propre » : coque gunmetal en coin facetté, panneaux céramique AFFLEURANTS
+// (relief ≤ 1,2 cm, joints fins de 1 cm), liserés orange sur les arêtes d'attaque, tuyères à volets d'avant la
+// refonte. Helpers au niveau du module (aucune fermeture conservée après la construction).
 
 /** angle polaire interpolé de (z0, a0) à (z1, a1), borné : bord de plaque oblique (fonction temporaire de z) */
 function slopeA(z0, a0, z1, a1) { return (z) => a0 + (a1 - a0) * Math.min(1, Math.max(0, (z - z0) / (z1 - z0))); }
@@ -1492,30 +1492,20 @@ function loopWalls(bot, top, segZ, segS) {
   return projUV(g, 1);
 }
 
-/** liseré conforme sur l'arête supérieure d'une plaque (côté 'z0' = arête d'attaque, 'a0', 'a1') */
-function plateTrim(H, o, side, b, off, w = 0.035) {
-  const s = insetSpec(H, o, b + 0.012);
-  if (side === 'z0') return H.patch({ z0: s.z0, z1: s.z0 + w, a0: s.a0, a1: s.a1, off, segZ: 1, segS: o.segS ?? 3 });
-  const segZ = o.segZ ?? Math.max(1, Math.ceil((o.z1 - o.z0) / 0.7));
-  if (side === 'a0') return H.patch({ z0: s.z0, z1: s.z1, a0: s.a0, a1: (z) => s.a0(z) + w / hullRad(H, z), off, segZ, segS: 1 });
-  return H.patch({ z0: s.z0, z1: s.z1, a0: (z) => s.a1(z) - w / hullRad(H, z), a1: s.a1, off, segZ, segS: 1 });
-}
-
 /**
- * Plaque de blindage conforme à une coque skinHull : dessus rentré du chanfrein b, flancs biseautés jusqu'au pied,
- * joint sombre élargi de `gap` autour. o : { z0, z1, a0, a1 (constantes ou fonctions de z), t (0,07), b (0,4 t),
- * gap (0,045), base (-0,004), segZ, segS, trim ('z0' | 'a0' | 'a1' ou liste) }
- * Renvoie { plate, joint, trim } (géométries ; trim peut être null).
+ * Panneau affleurant (« carrosserie », vague 3) conforme à une coque skinHull : dessus à `rise` (1,2 cm) de la peau,
+ * flancs droits plongeant sous la peau (aucun jour à la base), joint sombre fin (`gap`, 1 cm) autour. Échantillonnage
+ * fin en travers (≈ 6 cm) : les arêtes vives de la coque ne percent pas le panneau.
+ * o : { z0, z1, a0, a1 (constantes ou fonctions de z), rise (0.012), gap (0.01), ds (0.06), segZ, segS }
+ * Renvoie { panel, joint } (géométries, sans ombre portée : le relief est trop faible pour en projeter une).
  */
-function faucPlate(H, o) {
-  const t = o.t ?? 0.07, b = o.b ?? t * 0.4, gap = o.gap ?? 0.045, base = o.base ?? -0.004;
-  const segZ = o.segZ ?? Math.max(1, Math.ceil((o.z1 - o.z0) / 0.7)), segS = o.segS ?? 3;
-  const top = H.patch({ ...insetSpec(H, o, b), off: base + t, segZ, segS, metric: true });
-  const bot = H.patch({ ...insetSpec(H, o, 0), off: base, segZ, segS });
-  const plate = mergeGeometries([top.toNonIndexed(), loopWalls(bot, top, segZ, segS)], false);
-  const joint = noShadow(H.patch({ ...insetSpec(H, o, -gap), off: 0.003, segZ, segS }));
-  const trims = [].concat(o.trim ?? []).map((side) => plateTrim(H, o, side, b, base + t + 0.002));
-  return { plate, joint, trim: trims.length ? noShadow(mergeGeometries(trims, false)) : null };
+function flushPanel(H, o) {
+  const rise = o.rise ?? 0.012, gap = o.gap ?? 0.01, zm = (o.z0 + o.z1) / 2;
+  const arc = (angAt(o.a1, zm) - angAt(o.a0, zm)) * hullRad(H, zm);
+  const segZ = o.segZ ?? Math.max(2, Math.ceil((o.z1 - o.z0) / 0.4)), segS = o.segS ?? Math.max(2, Math.ceil(arc / (o.ds ?? 0.06)));
+  const panel = noShadow(H.raised({ ...insetSpec(H, o, 0), depth: rise + 0.02, base: -0.02, segZ, segS }));
+  const joint = noShadow(H.patch({ ...insetSpec(H, o, -gap), off: 0.003, segZ, segS: Math.max(2, Math.ceil(segS / 2)) }));
+  return { panel, joint };
 }
 
 /** dalle plane chanfreinée : polygone convexe [(x, z)…] extrudé vers +Y sur l'épaisseur th (aile, dérive) */
@@ -1537,48 +1527,82 @@ function edgeBar(A, B, w, h, up = new THREE.Vector3(0, 1, 0)) {
   return noShadow(projUV(g.toNonIndexed(), 1));
 }
 
-/** sommets d'un octogone à plat (rayon aux sommets r), centré en (x, y) */
-function octagon(x, y, r) {
-  const out = [];
-  for (let i = 0; i < 8; i++) { const a = Math.PI / 2 + Math.PI / 8 + (i * Math.PI) / 4; out.push(new THREE.Vector2(x + r * Math.cos(a), y + r * Math.sin(a))); }
-  return out;
-}
-
-/** bouchon de coque à z percé de puits octogonaux [{ x, y, r }], face +Z */
-function capWithOctHoles(H, z, holes) {
-  const inf = H.info(z);
-  const shape = new THREE.Shape(inf.pts.map(([x, y]) => new THREE.Vector2(inf.cx + x, inf.cy + y)));
-  for (const h of holes) shape.holes.push(new THREE.Path(octagon(h.x, h.y, h.r)));
-  const g = new THREE.ShapeGeometry(shape, 1);
-  g.translate(0, 0, z);
-  return projUV(g, 1);
+/**
+ * Tuyère convergente-divergente à volets (turboréacteur, version d'avant la refonte v54) : axe +Z, départ en z = 0.
+ * o : { n (16 volets), r0 (rayon d'entrée), r1 (rayon de sortie), len, rt (col) } ; rôles de nozzleMaterials
+ * (outer, inner, lip, glow, mech, chrome) pour que setThrust pilote toujours la lueur.
+ */
+function petalNozzle(o = {}) {
+  const n = o.n ?? 16, r0 = o.r0 ?? 0.4, r1 = o.r1 ?? 0.34, L = o.len ?? 0.75, rt = o.rt ?? 0.24, parts = [];
+  const tilt = Math.atan2(r0 - r1, L), pl = Math.hypot(L, r0 - r1);
+  const petals = [];
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * TAU, rr = k % 2 ? 0.013 : 0; // volets primaires / secondaires en recouvrement
+    const w0 = ((TAU * (r0 + rr)) / n) * 1.1, w1 = ((TAU * (r1 + rr)) / n) * 1.1;
+    const g = new THREE.BoxGeometry(1, 0.016, pl);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const t = p.getZ(i) / pl + 0.5; p.setX(i, p.getX(i) * (w0 + (w1 - w0) * t)); p.setZ(i, t * pl); }
+    g.rotateX(tilt); g.translate(0, r0 + rr, 0); g.rotateZ(a);
+    const ng = g.toNonIndexed(); ng.computeVertexNormals();
+    petals.push(ng);
+  }
+  parts.push({ geo: projUV(mergeGeometries(petals, false), 1), role: 'outer' });
+  // paroi interne : sortie → col (v = 1 au col, là où l'émissif est maximal)
+  const inner = [new THREE.Vector2(r1 - 0.022, L), new THREE.Vector2(rt + 0.05, L * 0.55), new THREE.Vector2(rt, L * 0.18)];
+  parts.push({ geo: new THREE.LatheGeometry(inner, 32).rotateX(Math.PI / 2), role: 'inner' });
+  const lip = new THREE.RingGeometry(r1 - 0.026, r1 + 0.012, 32); lip.translate(0, 0, L);
+  parts.push({ geo: lip, role: 'lip' });
+  const disc = new THREE.CircleGeometry(rt * 1.02, 24); disc.translate(0, 0, L * 0.18);
+  parts.push({ geo: disc, role: 'glow' });
+  // cône de sortie de turbine (sombre) : la lueur ne se voit qu'en couronne, comme sur un vrai réacteur au repos
+  const cone = new THREE.ConeGeometry(rt * 0.62, rt * 1.5, 20); cone.rotateX(Math.PI / 2); cone.translate(0, 0, L * 0.18 + rt * 0.75);
+  parts.push({ geo: cone, role: 'mech' });
+  // anneau de synchronisation et vérins d'ouverture des volets
+  parts.push({ geo: new THREE.TorusGeometry(r0 + 0.035, 0.024, 6, 32).translate(0, 0, 0.05), role: 'mech' });
+  for (let k = 0; k < n / 2; k++) {
+    const a = ((k + 0.5) / (n / 2)) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+    const A = new THREE.Vector3(ca * (r0 + 0.06), sa * (r0 + 0.06), 0.02), B = new THREE.Vector3(ca * ((r0 + r1) / 2 + 0.035), sa * ((r0 + r1) / 2 + 0.035), L * 0.55);
+    parts.push({ geo: rodBetween(A, A.clone().lerp(B, 0.58), 0.016, 6), role: 'mech' });
+    parts.push({ geo: rodBetween(A.clone().lerp(B, 0.5), B, 0.009, 6), role: 'chrome' });
+  }
+  return parts;
 }
 
 /**
- * Propulseur encastré (repère local : ouverture en z = 0, cavité vers −Z) : puits octogonal sombre (rôle inner :
- * lueur croissante vers le fond), trois anneaux turquoise concentriques étagés (rôle glow, piloté par setThrust),
- * aubes de stator et cône (mech), fond (mech), cadre d'ouverture (lip). o : { r (0,28), depth (0,46) }
+ * Bande dorsale d'une coque skinHull (angles π/2 ± dw), en pièces conformes fines, percée d'une ouverture
+ * { z0, z1, half(z) } (demi-largeur angulaire) : complète exactement une coque `arc` [π/2 + dw, π/2 − dw] bâtie
+ * sur les mêmes stations (Hlo) — les bords des pièces sont recalés sur les cordes des anneaux de Hlo (aucune fente).
+ * Renvoie la liste des géométries.
  */
-function ringThruster(o = {}) {
-  const r = o.r ?? 0.28, d = o.depth ?? 0.46, parts = [];
-  const well = new THREE.CylinderGeometry(r * 0.84, r, d, 8, 1, true);
-  well.rotateX(-Math.PI / 2); well.translate(0, 0, -d / 2); well.rotateZ(Math.PI / 8); // v = 1 au fond
-  parts.push({ geo: twoSided(well), role: 'inner' });
-  const back = new THREE.CircleGeometry(r * 0.86, 8); back.rotateZ(Math.PI / 8); back.translate(0, 0, -d);
-  parts.push({ geo: back, role: 'mech' });
-  for (const [ri, ro, z] of [[0.7, 0.78, 0.3], [0.46, 0.53, 0.58], [0.2, 0.27, 0.84]]) {
-    const g = new THREE.RingGeometry(r * ri, r * ro, 32, 1); g.translate(0, 0, -d * z);
-    parts.push({ geo: g, role: 'glow' });
+function dorsalStrip(H, Hlo, dw, hole) {
+  const out = [], zs = Hlo.zs, lo = Math.PI / 2 - dw, hi = Math.PI / 2 + dw;
+  const ringPt = (j, end) => { const r = Hlo.rings[j], q = end ? r[r.length - 1] : r[0]; return [q[0], q[1], zs[j]]; };
+  // recale la colonne i d'une pièce [za, zb] ⊂ [zs[j], zs[j+1]] sur la corde de l'anneau j à j+1
+  const snap = (g, segZ, segS, i, j, end, za, zb) => {
+    const A = ringPt(j, end), B = ringPt(j + 1, end), p = g.attributes.position, L = zs[j + 1] - zs[j];
+    for (let r = 0; r <= segZ; r++) {
+      const z = za + ((zb - za) * r) / segZ, t = (z - zs[j]) / L;
+      p.setXYZ(r * (segS + 1) + i, A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, z);
+    }
+  };
+  for (let j = 0; j < zs.length - 1; j++) {
+    const cuts = [zs[j], ...[hole.z0, hole.z1].filter((z) => z > zs[j] + 1e-4 && z < zs[j + 1] - 1e-4), zs[j + 1]];
+    for (let k = 0; k < cuts.length - 1; k++) {
+      const za = cuts[k], zb = cuts[k + 1], zm = (za + zb) / 2, open = zm > hole.z0 && zm < hole.z1;
+      const segZ = Math.max(1, Math.ceil((zb - za) / (open ? 0.2 : 0.5)));
+      const R = hullRad(H, zm);
+      const pieces = open ? [[lo, (z) => Math.PI / 2 - hole.half(z), 'lo'], [(z) => Math.PI / 2 + hole.half(z), hi, 'hi']] : [[lo, hi, 'both']];
+      for (const [a0, a1, side] of pieces) {
+        const segS = Math.max(2, Math.ceil(((angAt(a1, zm) - angAt(a0, zm)) * R) / 0.07));
+        const g = H.patch({ z0: za, z1: zb, a0, a1, off: 0, segZ, segS, metric: true });
+        // bord π/2 − dw = dernier point de l'arc de Hlo ; bord π/2 + dw = premier point
+        if (side !== 'hi') snap(g, segZ, segS, 0, j, true, za, zb);
+        if (side !== 'lo') snap(g, segZ, segS, segS, j, false, za, zb);
+        out.push(g);
+      }
+    }
   }
-  const cone = new THREE.ConeGeometry(r * 0.17, d * 0.5, 8); cone.rotateX(Math.PI / 2); cone.translate(0, 0, -d * 0.62);
-  parts.push({ geo: cone, role: 'mech' });
-  for (let k = 0; k < 6; k++) {
-    const g = new THREE.BoxGeometry(0.014, r * 0.6, 0.05); g.translate(0, r * 0.5, -d * 0.45); g.rotateZ((k / 6) * TAU + 0.3);
-    parts.push({ geo: g, role: 'mech' });
-  }
-  const lip = new THREE.RingGeometry(r, r + 0.035, 8, 1); lip.rotateZ(Math.PI / 8); lip.translate(0, 0, 0.004);
-  parts.push({ geo: lip, role: 'lip' });
-  return parts;
+  return out;
 }
 
 /** liseré orange semi-émissif (peinture réfléchissante, lisible dans l'ombre : pas un néon) */
@@ -1591,21 +1615,14 @@ function faucTrimMaterial(mats) {
 
 // =============================================================================== Faucon (chasseur)
 
-/** pose une plaque (faucPlate) : plaque, joint sombre, liseré */
-function putPlate(S, H, o, P) {
-  const r = faucPlate(H, o);
-  S.add(r.plate, o.mat ?? P.cer, [0, 0, 0], null, { cast: true });
-  S.add(r.joint, P.recess);
-  if (r.trim) S.add(r.trim, P.trim);
-}
-
 function buildFaucon(ctx) {
   const pad = PADS.p4;
   const S = new ShipCtx(ctx, pad, 'faucon');
   const { mats } = ctx;
   const RX = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z);
-  // « haute techno » (charte DA) : peau gunmetal facettée, plaques de céramique froide chanfreinées et superposées,
-  // joints sombres, liserés orange sur les arêtes d'attaque, verrière fumée affleurante, propulseurs encastrés
+  // « haute techno », finition propre (vague 3) : peau gunmetal facettée, grands panneaux de céramique froide
+  // affleurants à joints fins, liserés orange sur les arêtes d'attaque, verrière fumée d'un seul tenant (poste visible),
+  // tuyères convergentes-divergentes à volets (celles d'avant la refonte)
   const K = kitMaterials(mats, { dark: 0x3a3f44, accent: 0xe0662a, wear: 0.7, key: 'faucon2' });
   const P = {
     cer: mats.paint(capAlbedo(0xb8bdbf, 0.6), { kind: 'smooth', uv: 1, grime: 0.3, scratch: 0.3, rust: 0, floor: 0.35, ns: 0.4 }),
@@ -1615,10 +1632,13 @@ function buildFaucon(ctx) {
     trim: faucTrimMaterial(mats),
     vent: mats.emissive(0x4fe0d2, 0.9),
   };
-  const NZ = nozzleMaterials(mats, { glow: 0x4fe0d2, idle: 0.4, key: 'faucon2', temper: 0 });
-  const M = { ...K, ...NZ, lip: P.gun, mech: P.recess, chrome: K.chrome };
+  // tuyères d'avant la refonte : acier réfractaire, lueur blanc bleuté au col (rien à l'arrêt, setThrust)
+  const NZ = nozzleMaterials(mats, { glow: 0xa8c8ff, idle: 0.0, key: 'faucon' });
+  const M = { ...K, ...NZ, mech: K.mech, chrome: K.chrome };
   const ML = { ...K, service: P.gun, mech: K.mech }; // train, feux
-  const PT = 0.07, PB = -0.004, TOP = PT + PB; // épaisseur des plaques, pied, dessus (décalcomanies au-dessus)
+  const TOP = 0.012; // dessus des panneaux affleurants (décalcomanies juste au-dessus)
+  /** pose un panneau affleurant (céramique par défaut) et son joint fin */
+  const panel = (Hh, o) => { const r = flushPanel(Hh, o); S.add(r.panel, o.mat ?? P.cer); S.add(r.joint, P.recess); };
 
   // ---------------------------------------------------------------- livrée sobre : petits marquages fonctionnels
   const L = new LiveryAtlas({ ppm: 64, accent: '#e0662a', wear: 0, seed: 3112 });
@@ -1663,41 +1683,86 @@ function buildFaucon(ctx) {
     { z: 6.7, w: 0.8, tw: 0.46, h: 0.44, hb: 0.38, y: 2.42, c: 0.16, r: 0.02 },
   ];
   const H = skinHull(ST, { radial: 24, steps: 2, cap1: true, crease: 0.5 });
-  S.add(H.geometry, P.core, [0, 0, 0], null, { cast: true });
   shipCollide(S, H.patch({ z0: -8.7, z1: 6.7, a0: -RX / 2 + 1e-3, a1: 3 * RX / 2 - 1e-3, segZ: 18, segS: 14 }));
 
-  // verrière en goutte : une facette du dos devient du verre fumé, sans montant (joint sombre autour)
+  // verrière en goutte : une facette du dos devient du verre fumé d'un seul tenant, sans montant ; le poste se devine dessous
   const CZ0 = -5.0, CZ1 = -1.55;
   const cw = (z) => { const t = Math.min(1, Math.max(0, (z - CZ0) / (CZ1 - CZ0))); return 0.03 + 0.5 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.62)), 0.75); };
-  S.add(H.patch({ z0: CZ0 - 0.06, z1: CZ1 + 0.06, a0: (z) => RX / 2 - cw(z) - 0.05, a1: (z) => RX / 2 + cw(z) + 0.05, off: 0.006, segZ: 12, segS: 6 }), P.recess);
-  S.add(H.patch({ z0: CZ0, z1: CZ1, a0: (z) => RX / 2 - cw(z), a1: (z) => RX / 2 + cw(z), off: 0.022, segZ: 12, segS: 8 }), K.glass, [0, 0, 0], null, { cast: false });
-
-  // plaques du fuselage (tribord, puis miroir bâbord) : 7 par flanc, en coin ; liseré sur les arêtes d'attaque
-  const FP = [
-    { z0: -7.6, z1: -5.15, a0: -0.18, a1: slopeA(-7.6, 0.55, -5.15, 0.8), trim: 'z0', segS: 3 },          // joue du nez
-    { z0: -7.95, z1: -5.15, a0: slopeA(-7.95, 0.72, -5.15, 0.92), a1: RX / 2 - 0.03, segS: 2 },             // dos du nez
-    { z0: -5.0, z1: -1.6, a0: -0.24, a1: slopeA(-5.0, 0.55, -1.6, 0.72), trim: 'z0', segS: 3 },           // joue du poste
-    { z0: -1.42, z1: 2.15, a0: 0.04, a1: 0.62, trim: 'z0', segS: 2 },                                     // épaule avant
-    { z0: -1.42, z1: 1.85, a0: 0.94, a1: RX / 2 - 0.03, segS: 2 },                                        // dos avant
-    { z0: 2.3, z1: 6.45, a0: 0.08, a1: slopeA(2.3, 0.6, 6.45, 0.8), segS: 2 },                            // épaule arrière
-    { z0: 2.02, z1: 6.45, a0: slopeA(2.02, 1.04, 6.45, 1.18), a1: RX / 2 - 0.03, segS: 2, trim: 'z0' },   // dos arrière
-    { z0: -3.7, z1: 1.2, a0: -0.62, a1: -0.18, mat: P.gun, segS: 2 },                                     // bas de flanc (gunmetal)
-  ];
-  const WELD = { z: -3.2, a: RX + 0.4 }; // flanc bas bâbord : plaque gunmetal déposée, tôle neuve en apprêt
-  for (const o of FP) {
-    putPlate(S, H, o, P);
-    const [a0, a1] = mirrorRange(o.a0, o.a1);
-    const z0 = o.mat === P.gun ? -2.45 : o.z0; // bâbord : la plaque basse avant est déposée (soudure)
-    putPlate(S, H, { ...o, z0, a0, a1 }, P);
+  // peau : coque gunmetal hors bande dorsale (arc), bande dorsale en pièces conformes percée sous la verrière
+  const DW = 0.68;
+  const Hlo = skinHull(ST, { radial: 22, steps: 2, crease: 0.5, arc: [RX / 2 + DW, RX / 2 - DW] });
+  S.add(Hlo.geometry, P.core, [0, 0, 0], null, { cast: true });
+  for (const g of dorsalStrip(H, Hlo, DW, { z0: CZ0, z1: CZ1, half: cw })) S.add(g, P.core, [0, 0, 0], null, { cast: true });
+  {
+    // cuve du poste : bord = ouverture de la verrière, fond plat 55 cm plus bas, parois rentrées
+    const cut = { z0: CZ0, z1: CZ1, a0: (z) => RX / 2 - cw(z), a1: (z) => RX / 2 + cw(z), segZ: 14, segS: 8 };
+    const rim = H.patch({ ...cut, off: 0 });
+    const floor = rim.clone(), fp = floor.attributes.position;
+    for (let i = 0; i < fp.count; i++) fp.setXYZ(i, fp.getX(i) * 0.82, H.point(fp.getZ(i), RX / 2).p.y - 0.55, fp.getZ(i));
+    floor.computeVertexNormals();
+    const pit = ds(K.frame);
+    S.add(projUV(floor.toNonIndexed(), 1), pit, [0, 0, 0], null, { cast: false });
+    S.add(loopWalls(floor, rim, cut.segZ, cut.segS), pit, [0, 0, 0], null, { cast: false });
+    // joint fin autour de la verrière (2,5 cm), verre fumé translucide
+    for (const sd of [-1, 1]) S.add(H.patch({ z0: CZ0 - 0.025, z1: CZ1 + 0.025, a0: (z) => RX / 2 + sd * cw(z) - (sd < 0 ? 0.004 : 0.03), a1: (z) => RX / 2 + sd * cw(z) + (sd < 0 ? 0.03 : 0.004), off: 0.006, segZ: 14, segS: 1 }), P.recess, [0, 0, 0], null, { cast: false });
+    for (const z of [CZ0, CZ1]) S.add(H.patch({ z0: z - (z < -3 ? 0.025 : -0.004), z1: z + (z < -3 ? 0.004 : 0.025), a0: RX / 2 - 0.06, a1: RX / 2 + 0.06, off: 0.006, segZ: 1, segS: 2 }), P.recess, [0, 0, 0], null, { cast: false });
+    S.add(H.patch({ ...cut, off: 0.016, segZ: 14, segS: 10 }), K.glassClear, [0, 0, 0], null, { cast: false });
   }
-  // baies d'évents de dissipation dans le retrait entre épaule et dos arrière (greebles dans le creux seulement)
+
+  // ---------------------------------------------------------------- poste de pilotage (vu à travers la verrière) : siège, pupitre, écrans
+  {
+    const fy = (z) => H.point(z, RX / 2).p.y - 0.55; // fond de cuve
+    const scr = mats.emissive(0x8fc4dc, 0.55);
+    // siège incliné : assise, dossier, appui-tête, poignée d'éjection
+    S.add(bevelBox(0.42, 0.08, 0.42, 0.02), K.frame, [0, fy(-2.6) + 0.12, -2.62]);
+    S.add(bevelBox(0.42, 0.5, 0.08, 0.02), K.frame, [0, fy(-2.3) + 0.36, -2.3], [0.5, 0, 0]);
+    S.add(bevelBox(0.26, 0.14, 0.09, 0.03), K.mech, [0, fy(-2.1) + 0.6, -2.14], [0.5, 0, 0]);
+    S.add(bevelBox(0.12, 0.04, 0.05, 0.01), K.hazard, [0, fy(-2.9) + 0.18, -2.88]);
+    // consoles latérales, manche
+    for (const s of [-1, 1]) S.add(bevelBox(0.1, 0.12, 0.62, 0.02), K.frame, [s * 0.26, fy(-2.9) + 0.14, -2.95]);
+    S.add(rodBetween(V(0, fy(-3.05) + 0.05, -3.05), V(0, fy(-3.1) + 0.3, -3.12), 0.014, 6), K.mech);
+    // pupitre incliné face au pilote, deux écrans, auvent
+    const cz = -3.72, cy = fy(cz) + 0.27, tilt = -0.55;
+    S.add(bevelBox(0.6, 0.32, 0.1, 0.02), K.frame, [0, cy, cz], [tilt, 0, 0]);
+    const n = V(0, -Math.sin(tilt), Math.cos(tilt));
+    for (const x of [-0.15, 0.15]) {
+      const g = new THREE.PlaneGeometry(0.22, 0.16); g.rotateX(tilt); g.translate(x + n.x * 0.052, cy + n.y * 0.052, cz + n.z * 0.052);
+      S.add(g, scr, [0, 0, 0], null, { cast: false });
+    }
+    S.add(bevelBox(0.62, 0.04, 0.2, 0.015), K.frame, [0, cy + 0.2, cz - 0.1]);
+  }
+
+  // panneaux du fuselage (tribord, puis miroir bâbord) : peu de panneaux, grands, qui suivent les arêtes du coin ;
+  // joint dorsal commun à π/2 ; bande gunmetal nue entre épaule et dos (évents à l'arrière)
+  const ridge = RX / 2 - 0.006;
+  const FP = [
+    { z0: -7.95, z1: -5.12, a0: -0.2, a1: ridge, segZ: 8 },                                              // nez (joue + dos)
+    { z0: -5.04, z1: -1.45, a0: -0.24, a1: (z) => RX / 2 - Math.max(0.09, cw(z) + 0.045), segZ: 10 },    // joue du poste
+    { z0: -1.42, z1: 6.45, a0: slopeA(-1.42, 0.04, 6.45, 0.08), a1: slopeA(-1.42, 0.62, 6.45, 0.8) },   // épaule
+    { z0: -1.42, z1: 6.45, a0: slopeA(-1.42, 0.94, 6.45, 1.18), a1: ridge },                            // dos
+    { z0: -3.7, z1: 1.2, a0: -0.62, a1: -0.255, mat: P.gun },                                           // trappe basse (gunmetal)
+  ];
+  const WELD = { z: -3.2, a: RX + 0.4 }; // flanc bas bâbord : trappe gunmetal déposée, tôle neuve en apprêt
+  for (const o of FP) {
+    panel(H, o);
+    const [a0, a1] = mirrorRange(o.a0, o.a1);
+    const z0 = o.mat === P.gun ? -2.45 : o.z0; // bâbord : la trappe basse avant est déposée (soudure)
+    panel(H, { ...o, z0, a0, a1 });
+  }
+  // liserés d'arête d'attaque (nez, épaule) : bande peinte affleurante
   for (const s of [1, -1]) {
-    const lo = (z) => 0.6 + 0.2 * (z - 2.3) / 4.15 + 0.05, hi = (z) => 1.04 + 0.14 * (z - 2.02) / 4.43 - 0.05;
+    const tr = (z0, z1, a0, a1) => { const [m0, m1] = s > 0 ? [a0, a1] : mirrorRange(a0, a1); S.add(H.patch({ z0, z1, a0: m0, a1: m1, off: TOP + 0.002, segZ: 1, segS: 10 }), P.trim, [0, 0, 0], null, { cast: false }); };
+    tr(-7.93, -7.89, -0.18, 0.62);
+    tr(-1.4, -1.36, 0.06, 0.6);
+  }
+  // baies d'évents de dissipation dans la bande gunmetal entre épaule et dos (greebles dans le creux seulement)
+  for (const s of [1, -1]) {
+    const lo = (z) => 0.62 + 0.18 * (z + 1.42) / 7.87 + 0.04, hi = (z) => 0.94 + 0.24 * (z + 1.42) / 7.87 - 0.04;
     const [m0, m1] = s > 0 ? [lo, hi] : mirrorRange(lo, hi);
     S.add(H.patch({ z0: 2.6, z1: 5.9, a0: m0, a1: m1, off: 0.004, segZ: 3, segS: 2 }), P.recess);
     for (let i = 0; i < 11; i++) {
       const z = 2.75 + i * 0.29;
-      S.add(H.raised({ z0: z, z1: z + 0.05, a0: m0, a1: m1, depth: 0.035, base: 0, segZ: 1, segS: 2 }), P.gun);
+      S.add(H.raised({ z0: z, z1: z + 0.05, a0: m0, a1: m1, depth: 0.012, base: -0.004, segZ: 1, segS: 2 }), P.gun);
     }
     const mid = (z) => (m0(z) + m1(z)) / 2;
     S.add(H.patch({ z0: 2.7, z1: 5.8, a0: (z) => mid(z) - 0.012, a1: (z) => mid(z) + 0.012, off: 0.006, segZ: 3, segS: 1 }), P.vent, [0, 0, 0], null, { cast: false });
@@ -1715,9 +1780,9 @@ function buildFaucon(ctx) {
     decal(H.patch({ z0: -2.7, z1: -1.9, angle: s > 0 ? 0.5 : RX - 0.5, height: 0.12, uv: rEject.uv, readable: true, off: TOP + 0.008, segZ: 2, segS: 1 }));
   }
 
-  // ---------------------------------------------------------------- nacelles propulsives : coins facettés, propulseurs encastrés
+  // ---------------------------------------------------------------- nacelles propulsives : coins facettés, tuyères à volets
   const NX = 1.56, NY = 2.26, NZE = 6.9, nac = {};
-  const THR = 0.27;
+  const NOZ = { n: 16, r0: 0.36, r1: 0.31, len: 0.72, rt: 0.22 }; // tuyère à volets (v54), ramenée à la section de la nacelle
   for (const s of [-1, 1]) {
     const nx = s * NX;
     const NS = [
@@ -1729,28 +1794,31 @@ function buildFaucon(ctx) {
     const N = skinHull(NS, { radial: 20, steps: 2, crease: 0.5 });
     nac[s] = N;
     S.add(N.geometry, P.core, [0, 0, 0], null, { cast: true });
-    S.add(capWithOctHoles(N, NZE, [{ x: nx, y: NY, r: THR }]), P.gun);
+    S.add(capWithHoles(N, NZE, [{ x: nx, y: NY, r: NOZ.r0 - 0.012 }]), P.gun);
     shipCollide(S, N.patch({ z0: -1.75, z1: NZE, a0: -RX / 2 + 1e-3, a1: 3 * RX / 2 - 1e-3, segZ: 8, segS: 12 }));
-    // plaques : biseau avant, grande plaque dorsale calme, plaques arrière de part et d'autre d'une baie d'évents, flancs
+    // panneaux affleurants : grand panneau dorsal (du biseau avant à la baie d'évents), deux panneaux arrière de part
+    // et d'autre de la baie, flanc céramique puis flanc arrière gunmetal (zone chaude, devant la tuyère)
     const NP = [
-      { z0: -1.6, z1: -0.7, a0: 0.3, a1: RX - 0.3, trim: 'z0', segS: 3 },
-      { z0: -0.52, z1: 4.3, a0: 0.42, a1: RX - 0.42, segS: 3 },
-      { z0: 4.45, z1: 6.72, a0: 0.48, a1: 1.3, segS: 2 },
-      { z0: 4.45, z1: 6.72, a0: 1.84, a1: RX - 0.48, segS: 2 },
-      { z0: -0.35, z1: 3.3, a0: -0.26, a1: 0.32, trim: 'z0', segS: 2, mat: s > 0 ? undefined : undefined },
-      { z0: 3.45, z1: 6.72, a0: -0.22, a1: 0.32, segS: 2, mat: P.gun },
+      { z0: -1.6, z1: 4.32, a0: 0.4, a1: RX - 0.4, segZ: 12 },
+      { z0: 4.42, z1: 6.76, a0: 0.48, a1: 1.3 },
+      { z0: 4.42, z1: 6.76, a0: 1.84, a1: RX - 0.48 },
+      { z0: -0.35, z1: 3.36, a0: -0.26, a1: 0.32 },
+      { z0: 3.42, z1: 6.76, a0: -0.26, a1: 0.32, mat: P.gun },
     ];
     for (const o of NP) {
       const flank = o.a1 < 0.5;
       const [a0, a1] = flank && s < 0 ? mirrorRange(o.a0, o.a1) : [o.a0, o.a1];
-      putPlate(S, N, { ...o, a0, a1 }, P);
+      panel(N, { ...o, a0, a1 });
     }
-    // baie d'évents dorsale arrière : fond sombre, ailettes, fente turquoise
+    // liserés d'arête d'attaque (biseau avant du dos, avant du flanc)
+    S.add(N.patch({ z0: -1.58, z1: -1.54, a0: 0.42, a1: RX - 0.42, off: TOP + 0.002, segZ: 1, segS: 12 }), P.trim, [0, 0, 0], null, { cast: false });
+    { const [f0, f1] = s < 0 ? mirrorRange(-0.24, 0.3) : [-0.24, 0.3]; S.add(N.patch({ z0: -0.33, z1: -0.29, a0: f0, a1: f1, off: TOP + 0.002, segZ: 1, segS: 8 }), P.trim, [0, 0, 0], null, { cast: false }); }
+    // baie d'évents dorsale arrière : fond sombre, ailettes affleurantes, fente turquoise
     S.add(N.patch({ z0: 4.6, z1: 6.55, a0: 1.3, a1: 1.84, off: 0.004, segZ: 2, segS: 2 }), P.recess);
-    for (let i = 0; i < 7; i++) S.add(N.raised({ z0: 4.72 + i * 0.26, z1: 4.77 + i * 0.26, a0: 1.32, a1: 1.82, depth: 0.04, base: 0, segZ: 1, segS: 2 }), P.gun);
+    for (let i = 0; i < 7; i++) S.add(N.raised({ z0: 4.72 + i * 0.26, z1: 4.77 + i * 0.26, a0: 1.32, a1: 1.82, depth: 0.012, base: -0.004, segZ: 1, segS: 2 }), P.gun);
     S.add(N.patch({ z0: 4.7, z1: 6.45, a0: RX / 2 - 0.02, a1: RX / 2 + 0.02, off: 0.006, segZ: 2, segS: 1 }), P.vent, [0, 0, 0], null, { cast: false });
-    // propulseur encastré à anneaux
-    S.parts(ringThruster({ r: THR, depth: 0.46 }), M, [nx, NY, NZE]);
+    // tuyère convergente-divergente à volets (celle d'avant la refonte), à l'arrière de la nacelle en coin
+    S.parts(petalNozzle(NOZ), M, [nx, NY, NZE - 0.01]);
     // marquage de souffle
     const out = s > 0 ? 0.05 : RX - 0.05;
     decal(N.patch({ z0: 4.9, z1: 5.8, angle: out, height: 0.1, uv: rBlast.uv, readable: true, off: TOP + 0.008, segZ: 2, segS: 1 }));
@@ -1764,7 +1832,7 @@ function buildFaucon(ctx) {
     S.add(f, P.recess, [0, 0, 0], null, { cast: false });
   }
   S.engines = NZ;
-  S.thrusters = { main: [[-NX, NY, NZE + 0.4], [NX, NY, NZE + 0.4]] };
+  S.thrusters = { main: [[-NX, NY, NZE + NOZ.len + 0.13], [NX, NY, NZE + NOZ.len + 0.13]] };
 
   // prise de ravitaillement (nacelle tribord, chanfrein bas extérieur) : trappe affleurante gunmetal
   const fuel = hullPose(nac[1], 4.6, -0.62, 0, 0.0);
@@ -1796,32 +1864,32 @@ function buildFaucon(ctx) {
   decal(H.patch({ z0: WELD.z - 1.4, z1: WELD.z - 0.6, angle: WELD.a, height: 0.16, uv: rWeld.uv, readable: true, segZ: 2, segS: 1 }));
   const torch = hullPose(H, WELD.z, WELD.a, 0, 0.03);
 
-  // ---------------------------------------------------------------- ailes en flèche : peau gunmetal, dalle céramique, liseré d'attaque
+  // ---------------------------------------------------------------- ailes en flèche : peau gunmetal, panneau céramique affleurant, liseré d'attaque
   const WY = 2.16, WR = 1.95, WS = 4.35;
   const wp = wingPanel({ span: WS, root: [-0.7, 6.1, 0.12], tip: [4.5, 5.75, 0.035], le: 0.08, te: 0.06, under: 0.7 });
   const wTop = (x) => { const a = wp.at(x - WR); return WY + a.y + a.t; };
   const wSlope = Math.atan((0.035 - 0.12) / WS);
-  // dalle de céramique sur l'extrados (bords parallèles au bord d'attaque, en retrait de la peau)
+  // panneau de céramique affleurant sur l'extrados (bords parallèles au bord d'attaque) : 1,2 cm, joint fin de 1 cm
   const sx0 = WR + 0.2, sx1 = WR + 3.25, le = (x) => wp.at(x - WR).zle;
   const slabPts = [[sx0, le(sx0) + 0.55], [sx1, le(sx1) + 0.45], [sx1, 5.25], [sx0, 5.55]];
   for (const s of [-1, 1]) {
     const mir = (g) => { if (s < 0) { g.scale(-1, 1, 1); flipFaces(g); projUV(g, 1); } return g; };
     const g = wp.geometry.clone(); g.translate(WR, WY, 0);
     S.add(mir(g), P.gun, [0, 0, 0], null, { cast: true });
-    const sl = slab(slabPts, 0.06, 0.02);
-    sl.rotateZ(wSlope); sl.translate(0, wTop(WR) - 0.02 - WR * Math.sin(wSlope), 0);
-    S.add(mir(sl), P.cer, [0, 0, 0], null, { cast: true });
-    // joint sombre sous la dalle (élargi de 4 cm)
-    const jp = slab([[sx0 - 0.04, slabPts[0][1] - 0.05], [sx1 + 0.04, slabPts[1][1] - 0.05], [sx1 + 0.04, 5.3], [sx0 - 0.04, 5.6]], 0.006, 0);
-    jp.rotateZ(wSlope); jp.translate(0, wTop(WR) - 0.004 - WR * Math.sin(wSlope), 0);
+    const sl = slab(slabPts, 0.016, 0.003);
+    sl.rotateZ(wSlope); sl.translate(0, wTop(WR) - 0.004 - WR * Math.sin(wSlope), 0);
+    S.add(mir(noShadow(sl)), P.cer);
+    // joint fin sous le panneau (élargi de 1 cm)
+    const jp = slab([[sx0 - 0.01, slabPts[0][1] - 0.012], [sx1 + 0.01, slabPts[1][1] - 0.012], [sx1 + 0.01, 5.26], [sx0 - 0.01, 5.56]], 0.006, 0);
+    jp.rotateZ(wSlope); jp.translate(0, wTop(WR) - 0.003 - WR * Math.sin(wSlope), 0);
     S.add(mir(noShadow(jp)), P.recess);
-    // liserés : bord d'attaque de l'aile, arête avant de la dalle
+    // liserés : bord d'attaque de l'aile (bande fine), arête avant du panneau (peinte)
     const a0 = wp.at(0.05), a1 = wp.at(WS - 0.05);
-    S.add(edgeBar(V(s * (WR + 0.05), WY + a0.y, a0.zle + 0.012), V(s * (WR + WS - 0.05), WY + a1.y, a1.zle + 0.012), 0.03, 0.03), P.trim);
-    const yA = wTop(sx0) + 0.045, yB = wTop(sx1) + 0.045;
-    S.add(edgeBar(V(s * (sx0 + 0.04), yA, slabPts[0][1] + 0.06), V(s * (sx1 - 0.04), yB, slabPts[1][1] + 0.06), 0.03, 0.006), P.trim);
+    S.add(edgeBar(V(s * (WR + 0.05), WY + a0.y, a0.zle + 0.008), V(s * (WR + WS - 0.05), WY + a1.y, a1.zle + 0.008), 0.02, 0.012), P.trim);
+    const yA = wTop(sx0) + 0.0125, yB = wTop(sx1) + 0.0125;
+    S.add(edgeBar(V(s * (sx0 + 0.02), yA, slabPts[0][1] + 0.03), V(s * (sx1 - 0.02), yB, slabPts[1][1] + 0.03), 0.03, 0.002), P.trim);
     // zone « NE PAS MARCHER » : petit marquage sur la dalle, lisible depuis le bord de fuite
-    { const xc = WR + 2.2, g2 = planeDecal(0.9, 0.22, rWalk.uv); g2.rotateX(-Math.PI / 2); g2.rotateZ(s * wSlope); g2.translate(s * xc, wTop(xc) + 0.046, 4.75); decal(g2); }
+    { const xc = WR + 2.2, g2 = planeDecal(0.9, 0.22, rWalk.uv); g2.rotateX(-Math.PI / 2); g2.rotateZ(s * wSlope); g2.translate(s * xc, wTop(xc) + 0.014, 4.75); decal(g2); }
     // armement intégré : carénage facetté sous l'emplanture, bouche sombre en retrait, canon à peine saillant
     const gx = s * (WR + 1.15), gy = WY - 0.17;
     const pod = skinHull([
@@ -1832,7 +1900,7 @@ function buildFaucon(ctx) {
     ], { radial: 14, cap0: true, smooth: false, crease: 0.5 });
     S.add(pod.geometry, P.gun, [0, 0, 0], null, { cast: true });
     S.add(pod.cap0, P.recess);
-    putPlate(S, pod, { z0: -0.4, z1: 3.3, a0: -0.3, a1: RX + 0.3, t: 0.04, gap: 0.025, segS: 4, trim: 'z0' }, P);
+    panel(pod, { z0: -0.4, z1: 3.3, a0: -0.3, a1: RX + 0.3, segZ: 6 });
     S.add(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 8), K.mech, [gx, gy, -0.6], [Math.PI / 2, 0, 0]);
     // obturateur de bouche et flamme « RETIRER AVANT VOL »
     S.add(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), K.accent, [gx, gy, -0.72], [Math.PI / 2, 0, 0]);
@@ -1904,8 +1972,8 @@ function buildNavette(ctx) {
   const S = new ShipCtx(ctx, pad, 'navette');
   const { mats } = ctx;
   const RX = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z);
-  // charte DA « luxe épuré » : céramique chaude (85 %), ventre gunmetal, un seul liseré orange, verre fumé,
-  // propulseurs encastrés turquoise doux, bandeau ambre au-dessus de la porte
+  // charte DA « luxe épuré », finition propre (vague 3) : céramique chaude (85 %), ventre gunmetal, panneaux
+  // affleurants à joints fins, un seul liseré orange, verre fumé, tuyères en cloche d'origine, bandeau ambre sur la porte
   const F = fleetMaterials(mats, { ceramic: FLEET.ceramicWarm, key: 'navette', warm: 0.55, wear: 0.7 });
   const K0 = kitMaterials(mats, { hull: 0xd6d5cd, dark: 0x3a3f43, accent: 0x1f4f7a, wear: 0.85 });
   const K = { ...K0, hull: F.ceramic, hullDark: F.gunmetal, accent: F.trim };
@@ -2021,27 +2089,25 @@ function buildNavette(ctx) {
     S.add(hullInlay(H, { z0: EXIT_Z - 0.2, z1: EXIT_Z + 0.2, angle: a, shift: s * WSH, height: GB.h - 0.08, cut: 0.06, segS: 2, off: 0.036 }), F.glassWarm, [0, 0, 0], null, { cast: false });
     { const q = hullPose(H, EXIT_Z, a, s * -0.6, 0.03); S.add(bevelBox(0.22, 0.04, 0.08, 0.01), K.hazard, q.pos, q.rot); }
     decal(H.patch({ z0: EXIT_Z - 0.65, z1: EXIT_Z + 0.65, angle: a, shift: s * 0.6, height: 0.2, uv: rExit.uv, readable: true, segZ: 2, segS: 1 }));
-    // charte : plaques rares, larges et fines (6 cm), joint sombre ; une plaque avant (épaule), une arrière en coin
+    // panneaux affleurants (vague 3) : un seul niveau, 1,2 cm, joint fin de 1 cm ; un panneau avant (épaule),
+    // un arrière en coin, découpés sur les lignes de la coque
     const sp = (lo, hi) => (s > 0 ? { s0: lo, s1: hi } : { s0: -hi, s1: -lo });
     const up = (cl, ch) => (s > 0 ? [cl[0], cl[1], ch[0], ch[1]] : [cl[1], cl[0], ch[1], ch[0]]);
     const GM = { plate: F.gunmetal, recess: F.recess, trim: F.trim };
-    // niveau 1 : sous-plaque gunmetal débordante (5 cm) ; niveau 2 : plaque céramique de 9 cm posée dessus
-    S.parts(hullArmorPlate(H, { z0: -8.15, z1: -5.55, angle: a, ...sp(0.22, 1.2), t: 0.05, cuts: up([0.7, 0.1], [0.1, 0.25]), segS: 4 }), GM);
-    S.parts(hullArmorPlate(H, { z0: -7.9, z1: -5.75, angle: a, ...sp(0.32, 1.12), t: 0.09, base: 0.05, cuts: up([0.55, 0.12], [0.12, 0.12]), segS: 3 }), F);
-    S.parts(hullArmorPlate(H, { z0: 5.25, z1: 8.1, angle: a, ...sp(0.22, 1.12), t: 0.05, cuts: up([0.25, 0.1], [0.1, 0.8]),
-      taper: s > 0 ? { hi: [0, -0.2] } : { lo: [0, 0.2] }, segS: 4 }), GM);
-    S.parts(hullArmorPlate(H, { z0: 5.4, z1: 7.95, angle: a, ...sp(0.32, 1.05), t: 0.09, base: 0.05, cuts: up([0.12, 0.12], [0.12, 0.7]),
-      taper: s > 0 ? { hi: [0, -0.2] } : { lo: [0, 0.2] }, segS: 3 }), F);
-    // jupes de blindage basses (gunmetal, 20 cm, avant en coin) : élargissent la base et donnent l'assise en coin
+    const FL = { t: 0.012, gap: 0.01, segZ: 6 };
+    S.parts(hullArmorPlate(H, { ...FL, z0: -8.15, z1: -5.55, angle: a, ...sp(0.22, 1.2), cuts: up([0.7, 0.1], [0.1, 0.25]), segS: 6 }), F);
+    S.parts(hullArmorPlate(H, { ...FL, z0: 5.25, z1: 8.1, angle: a, ...sp(0.22, 1.12), cuts: up([0.25, 0.1], [0.1, 0.8]),
+      taper: s > 0 ? { hi: [0, -0.2] } : { lo: [0, 0.2] }, segS: 6 }), F);
+    // jupes basses gunmetal affleurantes (avant en coin) : changement de ton sous la ceinture, plus de surépaisseur
     const skirts = s > 0 ? [[-8.3, -5.2], [-1.9, 8.7]] : [[-8.3, 0.2], [2.2, 8.7]];
     for (const [z0, z1] of skirts) {
-      S.parts(hullArmorPlate(H, { z0, z1, angle: a, ...sp(-1.95, -1.28), t: 0.2, b: 0.1, gap: 0.05,
-        cuts: z0 < -8 ? up([0.15, 1.4], [0.1, 0.35]) : up([0.1, 0.35], [0.1, 0.35]), segS: 2 }), GM);
+      S.parts(hullArmorPlate(H, { ...FL, z0, z1, angle: a, ...sp(-1.95, -1.28),
+        cuts: z0 < -8 ? up([0.15, 1.4], [0.1, 0.35]) : up([0.1, 0.35], [0.1, 0.35]), segS: 3, segZ: Math.ceil((z1 - z0) / 1.2) }), GM);
     }
     // marquages sobres : texte de ligne sous le bandeau vitré, numéro près de l'arête de la plaque avant
     decal(H.patch({ z0: -0.6, z1: 2.0, angle: a, shift: s * -0.58, height: 0.14, uv: rBand.uv, readable: true, segZ: 4, segS: 1 }));
-    decal(H.patch({ z0: -6.75, z1: -5.95, angle: a, shift: s * 0.47, height: 0.2, uv: rNose.uv, readable: true, off: 0.145, segZ: 2, segS: 1 }));
-    decal(H.patch({ z0: 5.65, z1: 7.65, angle: a, shift: s * 0.5, height: 0.16, uv: rOp.uv, readable: true, off: 0.145, segZ: 5, segS: 1 }));
+    decal(H.patch({ z0: -6.75, z1: -5.95, angle: a, shift: s * 0.47, height: 0.2, uv: rNose.uv, readable: true, off: 0.02, segZ: 2, segS: 1 }));
+    decal(H.patch({ z0: 5.65, z1: 7.65, angle: a, shift: s * 0.5, height: 0.16, uv: rOp.uv, readable: true, off: 0.02, segZ: 5, segS: 1 }));
     // trappes de service (composite) basses, RCS de nez et de poupe (avec leurs coulures)
     S.add(H.raised({ z0: -7.4, z1: -6.6, angle: a, shift: s * -1.0, height: 0.45, depth: 0.02, segZ: 2, segS: 2 }), K.hullDark);
     const a1 = s > 0 ? 0.62 : RX - 0.62, a2 = s > 0 ? 0.5 : RX - 0.5;
@@ -2175,15 +2241,17 @@ function buildNavette(ctx) {
   S.navLight([0, FB + 1.58, 9.62], 0xffffff, 0.9);
 
   // ---------------------------------------------------------------- poupe : cône de queue, bouchon percé, carénages annulaires, tuyères
-  // charte : plus de tuyères en cloche ; deux propulseurs encastrés (carter facetté, anneaux turquoise doux)
-  const NXE = 0.7, NYE = 3.27, HOLE = 0.46;
+  // vague 3 : retour des tuyères en cloche d'avant la refonte (carénage annulaire, cloche, lueur au col via setThrust)
+  const NXE = 0.7, NYE = 3.27, HOLE = 0.42;
   S.add(capWithHoles(H, ZE, [{ x: -NXE, y: NYE, r: HOLE }, { x: NXE, y: NYE, r: HOLE }]), F.gunmetal);
   for (const s of [-1, 1]) {
-    S.parts(recessedThruster({ r: 0.41, depth: 0.5, rim: 0.07, proud: 0.035, sides: 8, rings: 3 }), F, [s * NXE, NYE, ZE]);
+    const lip = twoSided(new THREE.LatheGeometry([[0.33, 0.16], [0.37, 0.2], [0.45, 0.19], [0.47, 0.1], [0.46, -0.06]].map(([x, y]) => new THREE.Vector2(x, y)), 32).rotateX(Math.PI / 2));
+    S.add(lip, K.service, [s * NXE, NYE, ZE]);
+    S.parts(bellNozzle({ rt: 0.28, re: 0.52, len: 0.95, wall: 0.04, seg: 32, mount: 0.3, bands: 2 }), M, [s * NXE, NYE, ZE + 0.15]);
     { const b = planeDecal(1.3, 1.3, G.ring.uv); b.translate(s * NXE, NYE, ZE + 0.004); decal(b); }
   }
-  S.engines = F.thrusters;
-  S.thrusters = { main: [[-NXE, NYE, ZE + 0.2], [NXE, NYE, ZE + 0.2]] };
+  S.engines = NZ;
+  S.thrusters = { main: [[-NXE, NYE, ZE + 1.12], [NXE, NYE, ZE + 1.12]] };
   // grilles d'extraction sur le cône de queue, suie sur la poupe
   for (const k of [-1, 1]) { const q = hullPose(H, 9.95, RX / 2, k * 0.5, 0.01); S.parts(ventPanel(0.55, 0.5, 0.04), M, q.pos, q.rot); }
   decal(H.patch({ z0: 9.45, z1: ZE - 0.02, a0: -RX / 2 + 1e-3, a1: 3 * RX / 2 - 1e-3, uv: G.ramp.uv, off: 0.014, segZ: 2, segS: 24 }));
@@ -2198,10 +2266,9 @@ function buildNavette(ctx) {
   S.navLight([0, roof(0.6) + 0.17, 0.6], 0xff3018, 0.3);
   for (const x of [-0.75, 0.75]) S.parts(ventPanel(0.7, 1.3, 0.06), M, [x, roof(4.4) - 0.01, 4.4]);
   for (const x of [-0.75, 0.75]) decal(H.patch({ z0: 5.05, z1: 6.0, angle: RX / 2, shift: -x, height: 0.6, uv: G.ramp.uv, flipU: true, off: 0.014, segZ: 2, segS: 1 }));
-  // charte : épine dorsale en grande plaque céramique (joint sombre, coins coupés), plus de mains courantes
-  S.parts(hullArmorPlate(H, { z0: -4.75, z1: 3.75, angle: RX / 2, s0: -0.92, s1: 0.92, t: 0.05, cuts: [0.6, 0.6, 0.3, 0.3], segS: 5 }), { plate: F.gunmetal, recess: F.recess });
-  S.parts(hullArmorPlate(H, { z0: -4.4, z1: 3.3, angle: RX / 2, s0: -0.7, s1: 0.7, t: 0.1, base: 0.05, cuts: [0.45, 0.45, 0.2, 0.2], segS: 4, trim: ['lo', 'hi'], trimWidth: 0.025 }), F);
-  decal(H.patch({ z0: 0.6, z1: 2.2, angle: RX / 2, height: 0.4, shift: 0.3, uv: rTop.uv, readable: true, up: [0, 0, -1], off: 0.155, segZ: 3, segS: 1 }));
+  // épine dorsale : un seul grand panneau céramique affleurant (joint fin, coins coupés, liserés fins), plus de mains courantes
+  S.parts(hullArmorPlate(H, { z0: -4.75, z1: 3.75, angle: RX / 2, s0: -0.92, s1: 0.92, t: 0.012, gap: 0.01, cuts: [0.6, 0.6, 0.3, 0.3], segS: 6, segZ: 8, trim: ['lo', 'hi'], trimWidth: 0.025 }), F);
+  decal(H.patch({ z0: 0.6, z1: 2.2, angle: RX / 2, height: 0.4, shift: 0.3, uv: rTop.uv, readable: true, up: [0, 0, -1], off: 0.02, segZ: 3, segS: 1 }));
   // trappe d'évacuation marquée « SORTIE »
   S.add(H.raised({ z0: -5.6, z1: -4.75, angle: RX / 2, height: 0.75, depth: 0.025, segZ: 2, segS: 3 }), K.hull);
   { const q = hullPose(H, -5.175, RX / 2, 0.28, 0.035); S.add(bevelBox(0.06, 0.04, 0.3, 0.01), K.hazard, q.pos, q.rot); }
