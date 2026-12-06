@@ -585,7 +585,7 @@ function heronExterior(S, ctx) {
   // ---------------------------------------------------------------- nacelles moteur sur pylônes + tuyères en cloche
   // nacelle facettée (section de la coque) à arrière-corps rétreint, tuyère en cloche d'origine (avant la refonte
   // du look) sortant du culot ; panneaux affleurants
-  const EX = 6.95, EY = 7.0, NZ0 = 3.4, NZR = 14.6, NZE = 15.6, NOZ = { rt: 0.42, re: 0.98, len: 1.65, mount: 0.55 };
+  const EX = 6.95, EY = 7.0, NZ0 = 3.4, NZR = 14.6, NZE = 15.6, NOZ = { rt: 0.32, re: 0.74, len: 1.3, mount: 0.42 }; // cloche d'origine réduite à la section de la nacelle
   for (const s of [-1, 1]) {
     const nx = s * EX;
     const sec = { w: 1.2, tw: 0.98, h: 1.0, hb: 1.2, x: nx, y: EY, c: 0.4, r: 0.05 };
@@ -1593,6 +1593,16 @@ function faucTrimMaterial(mats) {
 
 // =============================================================================== Faucon (chasseur)
 
+/** verre fumé de la verrière du Faucon : teinté, réfléchissant, assez couvrant pour se lire comme du verre */
+function faucCanopyGlass(mats) {
+  const key = 'fauc_canopy';
+  if (mats.cache[key]) return mats.cache[key];
+  return (mats.cache[key] = new THREE.MeshPhysicalMaterial({
+    color: 0x1a2a33, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6,
+    emissive: 0x05090c, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide,
+  }));
+}
+
 function buildFaucon(ctx) {
   const pad = PADS.p4;
   const S = new ShipCtx(ctx, pad, 'faucon');
@@ -1684,13 +1694,23 @@ function buildFaucon(ctx) {
     // joint fin autour de la verrière (2,5 cm), verre fumé translucide
     for (const sd of [-1, 1]) S.add(H.patch({ z0: CZ0 - 0.025, z1: CZ1 + 0.025, a0: (z) => RX / 2 + sd * cw(z) - (sd < 0 ? 0.004 : 0.03), a1: (z) => RX / 2 + sd * cw(z) + (sd < 0 ? 0.03 : 0.004), off: 0.006, segZ: 14, segS: 1 }), P.recess, [0, 0, 0], null, { cast: false });
     for (const z of [CZ0, CZ1]) S.add(H.patch({ z0: z - (z < -3 ? 0.025 : -0.004), z1: z + (z < -3 ? 0.004 : 0.025), a0: RX / 2 - 0.06, a1: RX / 2 + 0.06, off: 0.006, segZ: 1, segS: 2 }), P.recess, [0, 0, 0], null, { cast: false });
-    S.add(H.patch({ ...cut, off: 0.016, segZ: 14, segS: 10 }), K.glassClear, [0, 0, 0], null, { cast: false });
+    // bulle : le vitrage s'élève au-dessus de la peau (jusqu'à 24 cm au milieu, nul sur le joint) pour se lire
+    // comme une verrière ; verre fumé plus dense que glassClear pour qu'on le voie, le poste restant lisible
+    const bub = H.patch({ ...cut, off: 0.016, segZ: 18, segS: 12 }), bp = bub.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const z = bp.getZ(i), c = H.point(z, RX / 2).p, e = H.point(z, RX / 2 + cw(z)).p;
+      const hw = Math.max(0.02, Math.hypot(e.x - c.x, e.y - c.y)), u = Math.min(1, Math.abs(bp.getX(i) - c.x) / hw);
+      const t = Math.min(1, Math.max(0, (z - CZ0) / (CZ1 - CZ0)));
+      bp.setY(i, bp.getY(i) + 0.24 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.62)), 0.8) * (1 - u * u));
+    }
+    bub.computeVertexNormals();
+    S.add(bub, faucCanopyGlass(mats), [0, 0, 0], null, { cast: false });
   }
 
   // ---------------------------------------------------------------- poste de pilotage (vu à travers la verrière) : siège, pupitre, écrans
   {
     const fy = (z) => H.point(z, RX / 2).p.y - 0.55; // fond de cuve
-    const scr = mats.emissive(0x8fc4dc, 0.55);
+    const scr = mats.emissive(0x8fc4dc, 1.3);
     // siège incliné : assise, dossier, appui-tête, poignée d'éjection
     S.add(bevelBox(0.42, 0.08, 0.42, 0.02), K.frame, [0, fy(-2.6) + 0.12, -2.62]);
     S.add(bevelBox(0.42, 0.5, 0.08, 0.02), K.frame, [0, fy(-2.3) + 0.36, -2.3], [0.5, 0, 0]);
