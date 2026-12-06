@@ -11,10 +11,13 @@ import { paintedText, decalMaterial, neonTexture, neonMaterial, Screen, FONT, ca
 import { sciFurniture } from './scififurn.js';
 import { shipDecor } from './shipdecor.js';
 import { container, crate, barrel, workbench, toolChest, gasRack, extinguisher } from './props.js';
-import { interiorKit, ZONE, cladWall, techCeiling, floorLine, consoleDesk, shellSeat, wallScreen, chamferPanel, segLeafGeo, segLeafPose } from './interiorkit.js';
+import {
+  interiorKit, ZONE, cladWall, techCeiling, floorLine, consoleDesk, shellSeat, wallScreen, chamferPanel, segLeafPose, segLamp, segDoorMeshes,
+  coveCeiling, banquette, lowTable, diningTable, counterRun, wallDesk, porthole, railRun, DESK,
+} from './interiorkit.js';
 
-// Nouveau langage d'intérieur (prototype : passerelle, coursive du pont C, portes des ponts B et C).
-// `?oldint=1` rétablit l'ancien habillage, pour comparer.
+// Nouveau langage d'intérieur : passerelle, coursives des trois ponts, portes à segments (instanciées), réfectoire,
+// cabines, salons, salle des machines et soute. `?oldint=1` rétablit l'ancien habillage, pour comparer.
 const NEW_INT = typeof location === 'undefined' || !/[?&]oldint=1/.test(location.search);
 
 // Frégate de transport « Atalante » (190 m), amarrée le long du flanc est de la station et reliée au hangar 07
@@ -164,11 +167,14 @@ export function buildBigShip(ctx) {
     for (const xx of [x0, x1]) B.add(new THREE.BoxGeometry(0.06, 0.06, L), yellow, new THREE.Matrix4().compose(new THREE.Vector3(xx, cy + 1.12, cz), new THREE.Quaternion().setFromEuler(new THREE.Euler(th, 0, 0)), new THREE.Vector3(1, 1, 1)), { cast: false });
   };
   /** porte coulissante automatique (axe 'x' : le passage traverse un mur le long de z) */
+  const segPool = [], segLamps = [];
   const door = (axis, x, z, y, w = 1.8, h = 2.4, tint = 0x8a9096) => {
     const leaves = [];
     const mat = mats.metal(tint, { rough: 0.35, grime: 0.3 });
-    // nouveau langage (ponts B et C) : vantaux en trois lames télescopiques, lame centrale chanfreinée à filet d'accent
-    if (NEW_INT && y > S.yA + 1) segDoorLeaves(ctx, leaves, axis, x, y, z, w, h, y > S.yC - 0.1 ? ZONE.commandement : ZONE.equipage);
+    // nouveau langage (portes de bord, hors sas) : vantaux en trois lames télescopiques, lame centrale chanfreinée à
+    // filet d'accent (couleur du pont) ; lames et voyants instanciés par pont (segDoorMeshes, après la pose)
+    const seg = NEW_INT && w === 1.8 && x > S.x0 - 1 && x < S.x1 + 1;
+    if (seg) segDoorLeaves(leaves, segPool, axis, x, y, z, w, h, y > S.yC - 0.1 ? ZONE.commandement : y > S.yB - 0.1 ? ZONE.equipage : ZONE.machines);
     else for (const s2 of [-1, 1]) {
       const g = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.08 : w / 2, h, axis === 'x' ? w / 2 : 0.08), mat);
       const base = axis === 'x' ? new THREE.Vector3(x, y + h / 2, z + s2 * w / 4) : new THREE.Vector3(x + s2 * w / 4, y + h / 2, z);
@@ -176,8 +182,12 @@ export function buildBigShip(ctx) {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.09 : 0.06, h * 0.7, axis === 'x' ? 0.06 : 0.09), yellow);
       stripe.position.set(axis === 'x' ? 0 : -s2 * (w / 4 - 0.05), 0, axis === 'x' ? -s2 * (w / 4 - 0.05) : 0); g.add(stripe);
     }
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.06 : 0.4, 0.08, axis === 'x' ? 0.4 : 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3, 0.6) }));
-    lamp.position.set(x, y + h + 0.2, z); scene.add(lamp);
+    let lamp;
+    if (seg) segLamps.push((lamp = { pos: new THREE.Vector3(x, y + h + 0.2, z), axis, deck: deckOf(y), im: null, idx: -1, on: null }));
+    else {
+      lamp = new THREE.Mesh(new THREE.BoxGeometry(axis === 'x' ? 0.06 : 0.4, 0.08, axis === 'x' ? 0.4 : 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 3, 0.6) }));
+      lamp.position.set(x, y + h + 0.2, z); scene.add(lamp);
+    }
     const D = {
       x, z, y, w, h, open: 0, target: 0, leaves, lamp, inShip: true,
       box: axis === 'x' ? new THREE.Box3(new THREE.Vector3(x - 0.15, y, z - w / 2), new THREE.Vector3(x + 0.15, y + h, z + w / 2)) : new THREE.Box3(new THREE.Vector3(x - w / 2, y, z - 0.15), new THREE.Vector3(x + w / 2, y + h, z + 0.15)),
@@ -191,7 +201,8 @@ export function buildBigShip(ctx) {
         if ((was === 0 && this.open > 0) || (was === 1 && this.open < 1)) this.onMove?.(this.target > 0.5);
         const e = this.open * this.open * (3 - 2 * this.open);
         for (const l of leaves) { if (l.k !== undefined) { segLeafPose(l, e, axis); continue; } l.g.position.copy(l.base); if (axis === 'x') l.g.position.z += l.s * e * (w / 2 - 0.05); else l.g.position.x += l.s * e * (w / 2 - 0.05); }
-        lamp.material.color.setRGB(this.open > 0.05 ? 3 : 0.4, this.open > 0.05 ? 2.2 : 3, 0.5);
+        if (lamp.isMesh) lamp.material.color.setRGB(this.open > 0.05 ? 3 : 0.4, this.open > 0.05 ? 2.2 : 3, 0.5);
+        else segLamp(lamp, this.open > 0.05);
       },
     };
     ctx.doors.push(D); out.doors.push(D);
@@ -263,11 +274,14 @@ export function buildBigShip(ctx) {
   door('z', 82, 38, yA); door('z', 69.4, -18, yA);
   const airlock = door('x', S.x0, -9, yA, 3.6, 3.0, 0x5a6066);
   // signalétique au sol et aux murs de la coursive
-  dressCorridor(CX0, CX1, S.zA, 38, yA, [-18.9, -15.5, -9.1, 3.9, 16.9, 29.9, -18.5, 7]);
-  ledStrip(CX0 + 0.3, CX1 - 0.3, S.zA, 38, S.yB);
-  for (let z = S.zA + 4; z < 38; z += 10) light(82, 3.2, z, 0xeaf2ff, 8, 10);
-  sign(['PONT A', 'CARGO · MACHINES'], 1.8, [CX0 + 0.13, 2.9, -12], Math.PI / 2, '#d8d2c4', 110);
-  sign(['SALLE DES MACHINES ▶'], 2.0, [CX0 + 0.13, 2.9, 34], Math.PI / 2, '#f0c050', 110);
+  if (NEW_INT) newCorridorA(ctx, B, light);
+  else {
+    dressCorridor(CX0, CX1, S.zA, 38, yA, [-18.9, -15.5, -9.1, 3.9, 16.9, 29.9, -18.5, 7]);
+    ledStrip(CX0 + 0.3, CX1 - 0.3, S.zA, 38, S.yB);
+    for (let z = S.zA + 4; z < 38; z += 10) light(82, 3.2, z, 0xeaf2ff, 8, 10);
+    sign(['PONT A', 'CARGO · MACHINES'], 1.8, [CX0 + 0.13, 2.9, -12], Math.PI / 2, '#d8d2c4', 110);
+    sign(['SALLE DES MACHINES ▶'], 2.0, [CX0 + 0.13, 2.9, 34], Math.PI / 2, '#f0c050', 110);
+  }
   // ---------- sas et vestibule (z -13..-5)
   {
     box(0.3, 0.02, 3.4, yellow, [S.x0 + 1.2, yA + 0.012, -9]);
@@ -350,10 +364,12 @@ export function buildBigShip(ctx) {
     // marquage au sol, éclairage puissant
     for (const z of [-12, 36]) box(11, 0.02, 0.3, yellow, [92, 0.012, z]);
     for (const z of [-4, 12, 28]) { light(92, 7, z, 0xf4f8ff, 22, 18); ledStrip(88, 96, z - 1, z + 1, S.yC, ledW); }
-    sign(['SOUTE PRINCIPALE', 'CHARGE MAX 2 400 T'], 3.2, [S.x1 - 0.13, 6.4, 12], -Math.PI / 2, '#e8e2d2', 110);
+    if (NEW_INT) newHoldShell(ctx, B);
+    else sign(['SOUTE PRINCIPALE', 'CHARGE MAX 2 400 T'], 3.2, [S.x1 - 0.13, 6.4, 12], -Math.PI / 2, '#e8e2d2', 110);
   }
   // ---------- salle des machines (z 38..56, double hauteur) : réacteur, échangeurs, pupitres
-  {
+  if (NEW_INT) newEngine(ctx, B, out, light, D, glass);
+  else {
     const rc = new THREE.Vector3(82, 0, 47);
     B.add(new THREE.CylinderGeometry(2.6, 3.0, 8.4, 32, 1, false), mats.metal(0x5a6066, { rough: 0.35 }), new THREE.Matrix4().makeTranslation(rc.x, 4.2, rc.z), { cast: false, collide: true });
     for (const y of [1.2, 3.0, 4.8, 6.6]) B.add(new THREE.TorusGeometry(2.75, 0.12, 8, 40).rotateX(Math.PI / 2), ledCyan, new THREE.Matrix4().makeTranslation(rc.x, y, rc.z), { cast: false });
@@ -400,12 +416,15 @@ export function buildBigShip(ctx) {
     box(0.04, yB + hh - yS, z1 - z0, glass, [x, (yS + yB + hh) / 2, (z0 + z1) / 2], true);
   }
   wallX(38.1, S.x0, S.x1, yB, S.h, [[81.1, 82.9, DH]]);
-  dressCorridor(CX0, CX1, S.zA, -14, yB, [-28.6, -20.6]); dressCorridor(CX0, CX1, -14, 38, yB, [-13.6, -5.3, 2.9, 11.2, 20.4, 32.9]);
-  // coursive au-dessus de la soute : garde-corps, éclairage
-  rail([86.6, -14], [86.6, 38], yB);
-  ledStrip(CX0 + 0.3, CX1 - 0.3, S.zA, 38, S.yC);
-  for (let z = S.zA + 4; z < 38; z += 10) light(82, yB + 3.2, z, 0xeaf2ff, 7, 10);
-  sign(['PONT B', 'ÉQUIPAGE'], 1.6, [CX0 + 0.13, yB + 2.9, -9], Math.PI / 2, '#d8d2c4', 110);
+  if (NEW_INT) newCorridorB(ctx, B, light, glass);
+  else {
+    dressCorridor(CX0, CX1, S.zA, -14, yB, [-28.6, -20.6]); dressCorridor(CX0, CX1, -14, 38, yB, [-13.6, -5.3, 2.9, 11.2, 20.4, 32.9]);
+    // coursive au-dessus de la soute : garde-corps, éclairage
+    rail([86.6, -14], [86.6, 38], yB);
+    ledStrip(CX0 + 0.3, CX1 - 0.3, S.zA, 38, S.yC);
+    for (let z = S.zA + 4; z < 38; z += 10) light(82, yB + 3.2, z, 0xeaf2ff, 7, 10);
+    sign(['PONT B', 'ÉQUIPAGE'], 1.6, [CX0 + 0.13, yB + 2.9, -9], Math.PI / 2, '#d8d2c4', 110);
+  }
   door('x', CX0, -13.6, yB); door('x', CX0, -5.3, yB); door('x', CX0, 2.9, yB); door('x', CX0, 11.2, yB); door('x', CX0, 20.4, yB); door('x', CX0, 32.9, yB);
   door('x', CX1, -20.6, yB); door('z', 82, 38.1, yB); door('x', 74, -28.6, yB);
   // ---------- infirmerie (x 66..74, z -30..-17)
@@ -435,24 +454,24 @@ export function buildBigShip(ctx) {
       const zc = (z0 + z1) / 2;
       box(CX0 - S.x0 - 0.3, 0.02, z1 - z0 - 0.3, mats.plastic([0x3a4252, 0x42383a, 0x34403a, 0x3e3a46][i], 0.95), [(S.x0 + CX0) / 2, yB + 0.012, zc]);   // moquette
       // coin nuit (x 66..74.5) : lits superposés contre la cloison, bureau sous le hublot, bibliothèque, fauteuil
-      D.cozy(S.x0 + 0.11, 74.43, z0 + 0.11, z1 - 0.11, yB, S.h, 'nsw', [0xd8d0c4, 0xd0d4d8, 0xd4d0c8, 0xd8d0d4][i]);
+      if (NEW_INT) newCabin(ctx, B, z0, z1, i);
+      else D.cozy(S.x0 + 0.11, 74.43, z0 + 0.11, z1 - 0.11, yB, S.h, 'nsw', [0xd8d0c4, 0xd0d4d8, 0xd4d0c8, 0xd8d0d4][i]);
       const duv = [0x3a4a6a, 0x5a4a3a, 0x3a5a4a, 0x4a3a5a][i];
       D.bed(67.2, yB, z0 + 0.68, Math.PI / 2, { col: duv, bunk: true });
-      D.desk(66.45, yB, zc + 2.2, Math.PI / 2, 1.4);
+      if (!NEW_INT) D.desk(66.45, yB, zc + 2.2, Math.PI / 2, 1.4);
       F.chair(67.35, yB, zc + 2.2, -Math.PI / 2, i);
-      D.shelves(66.3, yB, zc - 0.55, Math.PI / 2, 1.5, 1.9, 0.32, i + 1);
+      if (!NEW_INT) D.shelves(66.3, yB, zc - 0.55, Math.PI / 2, 1.5, 1.9, 0.32, i + 1);
       // cloison chambre / petit salon (passage au centre)
-      D.partition('z', z0 + 0.11, z1 - 0.11, 71.4, yB, S.h - 0.03, [[zc - 0.6, zc + 0.6, 2.2]]);
+      if (!NEW_INT) D.partition('z', z0 + 0.11, z1 - 0.11, 71.4, yB, S.h - 0.03, [[zc - 0.6, zc + 0.6, 2.2]]);
       D.art(71.47, yB + 1.75, zc + 2.4, Math.PI / 2, 1.0, 0.7, i); D.art(71.33, yB + 1.75, zc - 2.3, -Math.PI / 2, 0.8, 0.6, i + 3);
       D.armchair(72.6, yB, zc - 1.6, Math.PI / 2, [0x6a4a36, 0x3a4a5a, 0x5a3a3a, 0x4a5a48][i]);
       D.sideTable(72.5, yB, zc - 2.75);
-      D.floorLamp(72.0, yB, zc - 3.3);
+      if (!NEW_INT) D.floorLamp(72.0, yB, zc - 3.3);
       D.rug(73.0, yB, zc - 1.6, Math.PI / 2, 2.2, 1.6, 0x5a5048, 0x2a2420);
       D.rug(68.8, yB, zc, 0, 2.2, 2.2, [0x6a5a48, 0x4a5a6a, 0x5a4a5a, 0x4a5a4a][i]);
-      D.wardrobe(72.9, yB, z1 - 0.38, Math.PI, 1.5, 2.3, 0.56, [0x3a3e46, 0x463e36, 0x363e3a, 0x3e3646][i]);
+      D.wardrobe(72.9, yB, z1 - (NEW_INT ? 0.48 : 0.38), Math.PI, 1.5, 2.3, 0.56, [0x3a3e46, 0x463e36, 0x363e3a, 0x3e3646][i]);
       D.plant(68.9, yB, z1 - 0.4, 0.9, i % 2 ? 'potted_plant_02' : 'potted_plant_04');
-      D.sconce(66.14, yB + 1.55, z0 + 1.7, Math.PI / 2);
-      D.ceilingPanel(68.7, yB, zc, S.h - 0.02, 1.4, 1.0); D.ceilingPanel(73, yB, zc - 1, S.h - 0.02, 0.8, 0.8);
+      if (!NEW_INT) { D.sconce(66.14, yB + 1.55, z0 + 1.7, Math.PI / 2); D.ceilingPanel(68.7, yB, zc, S.h - 0.02, 1.4, 1.0); D.ceilingPanel(73, yB, zc - 1, S.h - 0.02, 0.8, 0.8); }
       box(0.05, 0.8, 1.4, mats.glass(0x203040, 0.3), [74.38, yB + 1.6, zc - 1.6]); box(0.02, 0.7, 1.3, ledCyan, [74.34, yB + 1.6, zc - 1.6]);
       // cabinet de toilette (entrée, x 74.5..80) : douche, WC suspendu, lavabo, armoire d'entrée
       wallZ(74.5, z0, z1, yB, S.h, [[zc + 1.2, zc + 2.6, 2.2]], wallWarm, 0.14);
@@ -463,15 +482,16 @@ export function buildBigShip(ctx) {
       D.wardrobe(79.5, yB, zc + 2.9, -Math.PI / 2, 1.5, 2.3, 0.56, 0x4a4e56);
       box(5.2, 0.02, z1 - z0 - 0.3, mats.ph('large_grey_tiles', 0xd8d8d4, { rough: 0.6, metal: 0, grime: 0.1, scratch: 0.1 }), [77.25, yB + 0.016, zc]);
       D.ceilingPanel(77.4, yB, zc, S.h - 0.02, 0.9, 0.9, false);
-      box(0.04, 0.6, 1.0, ledWarm, [S.x0 + 0.14, yB + 1.6, zc + 2.2]);      // hublot éclairé (écran-fenêtre)
-      light(68.7, yB + 3.2, zc, 0xffd9a8, 6, 7); light(73, yB + 3.0, zc - 1, 0xffd9a8, 3, 4);
+      if (!NEW_INT) box(0.04, 0.6, 1.0, ledWarm, [S.x0 + 0.14, yB + 1.6, zc + 2.2]);      // hublot éclairé (écran-fenêtre)
+      light(68.7, yB + 3.2, zc, 0xffd9a8, 6, 7); if (!NEW_INT) light(73, yB + 3.0, zc - 1, 0xffd9a8, 3, 4);
       light(77.5, yB + 3.2, zc, 0xf4f8ff, 4, 5);
-      sign([`CABINE ${['B1', 'B2', 'B3', 'B4'][i]}`], 0.9, [CX0 + 0.13, yB + 2.65, zc + (i === 0 ? 3.5 : 0)], Math.PI / 2, '#e8e2d2', 100);
+      if (!NEW_INT) sign([`CABINE ${['B1', 'B2', 'B3', 'B4'][i]}`], 0.9, [CX0 + 0.13, yB + 2.65, zc + (i === 0 ? 3.5 : 0)], Math.PI / 2, '#e8e2d2', 100);
       out.seats.push({ p: new THREE.Vector3(67.2, yB + 0.55, z0 + 0.68), yaw: 0, taken: null });
     });
   }
   // ---------- réfectoire et cuisine (x 66..80, z 15..38) : baies sur l'espace
-  {
+  if (NEW_INT) newMess(ctx, B, out, light, F);
+  else {
     for (const [z, k] of [[20, 0], [25, 1], [30, 2], [35, 3]]) { F.table(69.5, yB, z, k, 0.738, 0.9); for (const a of [0, Math.PI]) F.chair(69.5 + Math.sin(a) * 0.9, yB, z + Math.cos(a) * 0.9, a + Math.PI, k + 1); out.seats.push({ p: new THREE.Vector3(69.5, yB, z - 0.9), yaw: 0, taken: null, table: new THREE.Vector3(69.5, yB + 0.74, z) }); }
     // cuisine : plans de travail, plaques, hotte, réfrigérateur
     box(1.0, 0.92, 9, mats.smooth(0xc8ccd0, 0.3, 0.9, { grime: 0.2, rust: 0 }), [78.9, yB + 0.46, 27], true);
@@ -516,12 +536,12 @@ export function buildBigShip(ctx) {
     D.bottleWall(84.35, yB, -23.2, Math.PI / 2, 2.4);
     D.art(84.13, yB + 1.8, -27.5, Math.PI / 2, 1.4, 0.9, 7); D.art(84.13, yB + 1.8, -17.2, Math.PI / 2, 1.4, 0.9, 9);
     light(91, yB + 3.2, -22, 0xffe8d0, 8, 10);
-    sign(['SALON D\'OBSERVATION'], 1.8, [CX1 - 0.13, yB + 2.9, -24], -Math.PI / 2, '#e8e2d2', 100);
+    if (!NEW_INT) sign(['SALON D\'OBSERVATION'], 1.8, [CX1 - 0.13, yB + 2.9, -24], -Math.PI / 2, '#e8e2d2', 100);
   }
   // ---------- galerie du réacteur (pont B, z 38..56) : passerelle autour du puits
   {
     for (const z of [40, 54]) box(14, 0.06, 0.3, yellow, [82, yB + 0.01, z]);
-    sign(['RÉACTEUR À FUSION · ACCÈS RÉGLEMENTÉ'], 3.4, [82, yB + 3.1, 55.86], Math.PI, '#f0c050', 100);
+    if (!NEW_INT) sign(['RÉACTEUR À FUSION · ACCÈS RÉGLEMENTÉ'], 3.4, [82, yB + 3.1, 55.86], Math.PI, '#f0c050', 100);
   }
 
   // ================================================================= PONT C (y 9.2) : commandement (avant, z -42..-2)
@@ -635,7 +655,8 @@ export function buildBigShip(ctx) {
     light(74, yC + 3.2, -9.5, 0xeaf2ff, 9, 10);
   }
   // ---------- salon panoramique (x 84..96, z -31..-2) : fauteuils face à la baie, bar
-  {
+  if (NEW_INT) newLounge(ctx, B, out, light, D);
+  else {
     box(11.6, 0.02, 28.6, M_parquet, [90.1, yC + 0.02, -16.5]);
     D.cozy(84.11, 95.9, -30.9, -2.1, yC, S.h, '', 0xe0d8cc);
     D.clad('z', -30.89, -2.11, 84.11, 1, yC, S.h - 0.03, [[-12, -10.2, DH]], 0x5a3a24);          // mur côté coursive (porte)
@@ -686,6 +707,8 @@ export function buildBigShip(ctx) {
     const p = o.position;
     if (p.x > S.x0 - 1 && p.x < S.x1 + 1 && p.z > S.zBow - 1 && p.z < S.zEnd + 1 && p.y > -1 && p.y < 15) out.interior[deckOf(p.y)].push(o);
   }
+  // portes à segments : lames et voyants instanciés, rangés dans le masquage par pont
+  for (const [deck, im] of segDoorMeshes(mats, segPool, segLamps)) { scene.add(im); out.interior[deck].push(im); }
   const E = new Builder(null); E.cellSize = 1000;
   out.exterior = atalanteExterior(ctx, E);
   const em = E.finalize(scene);
@@ -1557,21 +1580,15 @@ function newCorridorC(ctx, B, light) {
 }
 
 // ------------------------------------------------------------------ portes à segments (nouveau langage)
-/** crée les lames d'une porte à segments ; leur pose est calculée par segLeafPose (interiorkit) */
-function segDoorLeaves(ctx, leaves, axis, x, y, z, w, h, accent) {
-  const K = interiorKit(ctx.mats), n = 3, sw = w / 2 / n;
+/** décrit les lames d'une porte à segments ; maillages instanciés par segDoorMeshes, pose par segLeafPose (interiorkit) */
+function segDoorLeaves(leaves, pool, axis, x, y, z, w, h, accent) {
+  const n = 3, sw = w / 2 / n, deck = y < 4.4 ? 'A' : y < 9.0 ? 'B' : 'C';
   for (const s of [-1, 1]) {
     for (let k = 0; k < n; k++) {
-      const g = new THREE.Mesh(segLeafGeo(sw + 0.02, h, 0.05, k === 0), k === 0 ? K.ceramic : k === 1 ? K.gunmetal : K.graphite);
       const along = s * (sw / 2 + k * sw), depth = (k - 1) * 0.055;
       const base = axis === 'x' ? new THREE.Vector3(x + depth, y + h / 2, z + along) : new THREE.Vector3(x + along, y + h / 2, z + depth);
-      g.rotation.y = axis === 'x' ? s * Math.PI / 2 : (s > 0 ? Math.PI : 0);
-      if (k === 0) {
-        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.014, h * 0.62, 0.062), K.accent(accent));
-        seam.position.set(sw / 2 - 0.05, -h * 0.08, 0); g.add(seam);
-      }
-      g.position.copy(base); ctx.scene.add(g);
-      leaves.push({ g, s, base, k, n, end: s * (w / 2 - k * sw) });
+      const l = { s, k, n, base, axis, deck, accent, sw, h, ry: axis === 'x' ? s * Math.PI / 2 : (s > 0 ? Math.PI : 0), end: s * (w / 2 - k * sw), im: null, idx: -1, e: -1 };
+      leaves.push(l); pool.push(l);
     }
   }
 }
@@ -1645,6 +1662,232 @@ function newBridge(ctx, B, out, light) {
   const sg = paintedText(['PASSERELLE'], { size: 110, color: '#7fe8dc', wear: 0.5 });
   const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6 / sg.aspect), decalMaterial(sg.tex, { rough: 0.6 })); sm.position.set(82, yC + 3.38, -30.76); scene.add(sm);
   out.spots.helm = new THREE.Vector3(82, yC + 0.12, -34.2); out.spots.bridge = new THREE.Vector3(82, yC, -33);
+}
+
+// ------------------------------------------------------------------ coursives des ponts A et B, nouveau langage
+/** sol composite d'une coursive (x0..x1, z0..z1) : inserts transversaux, ou caillebotis central (pont A) */
+function corridorFloor(B, K, x0, x1, z0, z1, y, grate) {
+  B.box(x1 - x0, 0.02, z1 - z0, K.floor, [(x0 + x1) / 2, y + 0.012, (z0 + z1) / 2], null, { cast: false, tex: 3 });
+  if (grate) {
+    B.box(1.0, 0.012, z1 - z0 - 0.6, K.grating, [(x0 + x1) / 2, y + 0.026, (z0 + z1) / 2], null, { cast: false });
+    for (const s of [-1, 1]) B.box(0.05, 0.016, z1 - z0 - 0.6, K.floorInlay, [(x0 + x1) / 2 + s * 0.53, y + 0.026, (z0 + z1) / 2], null, { cast: false });
+  } else for (let z = z0 + 1.2; z < z1 - 0.6; z += 2.4) B.box(Math.min(1.2, x1 - x0 - 1), 0.012, 0.05, K.floorInlay, [(x0 + x1) / 2, y + 0.024, z], null, { cast: false });
+}
+/**
+ * Coursive du pont A (cargo, machines ; x 80..84, z -30..38) : même habillage que le pont C, accent orange,
+ * plus de modules de service, plafond à caillebotis un module sur deux, caillebotis central au sol.
+ */
+function newCorridorA(ctx, B, light) {
+  const { mats, scene } = ctx, S = SHIP, y = S.yA, K = interiorKit(mats), acc = ZONE.machines, H = S.h, z0 = -29.89, z1 = 37.89;
+  const o = { K, y, h: H, accent: acc, slot: 4 };
+  cladWall(B, { ...o, axis: 'z', at: CX0 + 0.11, n: 1, a0: z0, a1: z1, holes: [[-19.8, -18, 2.4], [-16.4, -14.6, 2.4], [-10, -8.2, 2.4], [3, 4.8, 2.4], [16, 17.8, 2.4], [29, 30.8, 2.4]] });
+  cladWall(B, { ...o, axis: 'z', at: CX1 - 0.11, n: -1, a0: z0, a1: z1, holes: [[-20, -17, 3.2], [5, 9, 3.8]] });
+  cladWall(B, { ...o, axis: 'x', at: z0, n: 1, a0: CX0 + 0.11, a1: CX1 - 0.11, slot: 0 });
+  cladWall(B, { ...o, axis: 'x', at: z1, n: -1, a0: CX0 + 0.11, a1: CX1 - 0.11, slot: 0, holes: [[81.1, 82.9, 2.4]] });
+  techCeiling(B, K, CX0 + 0.11, CX1 - 0.11, z0, z1, y + H, { side: 1.0, grateEvery: 2 });
+  corridorFloor(B, K, CX0 + 0.11, CX1 - 0.11, z0, z1, y, true);
+  wallScreen(B, K, { axis: 'z', at: CX1 - 0.11, n: -1 }, -25, y + 1.6, 1.1, 0.62, 'sys', acc);
+  wallScreen(B, K, { axis: 'z', at: CX0 + 0.11, n: 1 }, 23, y + 1.6, 1.1, 0.62, 'sys', acc);
+  zoneLabel(scene, ['PONT A · CARGO · MACHINES'], 2.4, CX0 + 0.21, y + 3.3, -12, Math.PI / 2, '#f2a878');
+  zoneLabel(scene, ['SALLE DES MACHINES ▶'], 1.8, CX0 + 0.21, y + 3.3, 34, Math.PI / 2, '#f2a878');
+  for (const z of [-22, -4, 14, 32]) light(82, y + 3.2, z, 0xeaf0ff, 5, 12);
+}
+/**
+ * Coursive du pont B (équipage ; x 80..84 puis balcon x 80..86,6 au-dessus de la soute) : parois habillées,
+ * plafond technique, sol composite, garde-corps vitré continu, numéros de cabines éclairés.
+ */
+function newCorridorB(ctx, B, light, glass) {
+  const { mats, scene } = ctx, S = SHIP, y = S.yB, K = interiorKit(mats), acc = ZONE.equipage, H = S.h, z0 = -29.89, z1 = 37.99, zs = -13.89;
+  const o = { K, y, h: H, accent: acc };
+  cladWall(B, { ...o, axis: 'z', at: CX0 + 0.11, n: 1, a0: z0, a1: z1, holes: [[-30, -27.4, 2.8], [-14.5, -12.7, 2.4], [-6.2, -4.4, 2.4], [2, 3.8, 2.4], [10.3, 12.1, 2.4], [19.5, 21.3, 2.4], [32, 33.8, 2.4]] });
+  cladWall(B, { ...o, axis: 'z', at: CX1 - 0.11, n: -1, a0: z0, a1: -14.11, holes: [[-21.5, -19.7, 2.4]] });
+  cladWall(B, { ...o, axis: 'x', at: z0, n: 1, a0: CX0 + 0.11, a1: CX1 - 0.11, slot: 0 });
+  cladWall(B, { ...o, axis: 'x', at: zs, n: 1, a0: CX1 + 0.11, a1: 86.5, slot: 0 });
+  cladWall(B, { ...o, axis: 'x', at: z1, n: -1, a0: CX0 + 0.11, a1: 86.5, slot: 0, holes: [[81.1, 82.9, 2.4]] });
+  techCeiling(B, K, CX0 + 0.11, CX1 - 0.11, z0, zs, y + H, { side: 1.0 });
+  techCeiling(B, K, CX0 + 0.11, 86.5, zs, z1, y + H, { side: 1.1 });
+  corridorFloor(B, K, CX0 + 0.11, CX1 - 0.11, z0, zs, y, false);
+  corridorFloor(B, K, CX0 + 0.11, 86.55, zs, z1, y, false);
+  railRun(B, K, [86.6, -14], [86.6, 38], y, acc, glass);
+  wallScreen(B, K, { axis: 'z', at: CX0 + 0.11, n: 1 }, 7, y + 1.6, 1.1, 0.62, 'comms', acc);
+  wallScreen(B, K, { axis: 'z', at: CX1 - 0.11, n: -1 }, -26, y + 1.6, 1.1, 0.62, 'map', acc);
+  zoneLabel(scene, ['PONT B · ÉQUIPAGE'], 1.9, CX0 + 0.21, y + 3.3, -9, Math.PI / 2, '#ffd59a');
+  ['B1', 'B2', 'B3', 'B4'].forEach((n, i) => zoneLabel(scene, [`CABINE ${n}`], 0.85, CX0 + 0.21, y + 3.3, [-13.6, -5.3, 2.9, 11.2][i], Math.PI / 2, '#ffd59a'));
+  zoneLabel(scene, ['RÉFECTOIRE'], 1.3, CX0 + 0.21, y + 3.3, 26.6, Math.PI / 2, '#ffd59a');
+  zoneLabel(scene, ['SALON D\'OBSERVATION'], 1.7, CX1 - 0.21, y + 3.3, -24.5, -Math.PI / 2, '#ffd59a');
+  for (const z of [-24, -6, 12, 30]) light(82, y + 3.2, z, 0xfff0e0, 4.5, 11);
+}
+
+// ------------------------------------------------------------------ pièces de vie, nouveau langage
+/** parois chaleureuses : soubassement graphite, registre central bois (ou tissu), registre haut en tissu, gorge chaude */
+function warmWall(K, y, extra) {
+  return { K, y, h: SHIP.h, accent: ZONE.equipage, mid: K.wood, top: K.fabric(0x4e4038), base: K.graphite, corniche: K.wood, slot: 0, coveMat: K.coveWarm, washColor: 0xffc890, ...extra };
+}
+/**
+ * Réfectoire et cuisine (pont B, x 66..80, z 15..38) : parois bois et tissu, plafond à gorges, sol sombre avec
+ * parquet sous les tables, banc continu devant les baies, comptoir et îlot à profil continu. Mêmes places assises
+ * (PNJ, `seats`), même emprise de cuisine (trajet de la cuisinière), mêmes repères `spots.galley` / `spots.mess`.
+ */
+function newMess(ctx, B, out, light, F) {
+  const { mats } = ctx, S = SHIP, y = S.yB, K = interiorKit(mats), H = S.h;
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 79.89, n: -1, a0: 15.11, a1: 37.99, holes: [[19.5, 21.3, 2.4], [32, 33.8, 2.4]] }));
+  cladWall(B, warmWall(K, y, { axis: 'x', at: 15.11, n: 1, a0: 66.11, a1: 79.89 }));
+  cladWall(B, warmWall(K, y, { axis: 'x', at: 37.99, n: -1, a0: 66.11, a1: 79.89 }));
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 66.11, n: 1, a0: 15.11, a1: 37.99, holes: [[19, 35, 2.6]] }));
+  coveCeiling(B, K, 66.11, 79.89, 15.11, 37.99, y + H, { field: K.fabric(0x3e342e) });
+  B.box(13.78, 0.02, 22.88, K.floor, [73, y + 0.012, 26.55], null, { cast: false, tex: 3 });
+  B.box(6.4, 0.02, 22.4, K.woodFloor, [69.55, y + 0.016, 26.55], null, { cast: false, tex: 3 });
+  // banc continu devant les baies (sans dossier : la vue reste dégagée)
+  banquette(B, K, 66.55, y, 26.95, Math.PI / 2, 21.3, K.fabric(0x7a4a32), { back: false });
+  // tables (mêmes places assises que l'ancien réfectoire) et sièges coque
+  for (const [z, k] of [[20, 0], [25, 1], [30, 2], [35, 3]]) {
+    diningTable(B, K, 69.5, y, z, 0.82);
+    for (const a of [0, Math.PI]) F.chair(69.5 + Math.sin(a) * 0.9, y, z + Math.cos(a) * 0.9, a + Math.PI, k + 1);
+    out.seats.push({ p: new THREE.Vector3(69.5, y, z - 0.9), yaw: 0, taken: null, table: new THREE.Vector3(69.5, y + 0.74, z) });
+  }
+  // cuisine : comptoir continu (plan à 0,96 m), plaques, hotte, colonne froide, îlot (plan à 1,045 m)
+  counterRun(B, K, 78.9, y, 27, -Math.PI / 2, 9, 1.0, 0.96, { body: K.graphite, top: K.ceramicWarm });
+  for (const z of [24, 26]) B.box(0.6, 0.01, 0.6, mats.emissive(0xff3a2a, 3), [78.9, y + 0.965, z], null, { cast: false });
+  B.add(chamferPanel(3, 0.5, 0.9, 0.08), K.graphite, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(79.4, y + 3.0, 25), { cast: false });
+  for (const dx of [-0.3, 0.1]) B.box(0.03, 0.012, 2.6, K.coveWarm, [78.9 + dx, y + 2.745, 25], null, { cast: false });
+  B.box(0.9, 2.1, 1.2, K.graphite, [79, y + 1.05, 33.5], null, { cast: false, collide: true });
+  B.add(chamferPanel(1.1, 2.0, 0.03, 0.08, true), K.ceramicWarm, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(78.55, y + 1.05, 33.5), { cast: false });
+  B.box(0.02, 0.9, 0.012, K.accent(ZONE.equipage), [78.48, y + 1.25, 33.0], null, { cast: false });
+  counterRun(B, K, 75.5, y, 22, 0, 4.2, 0.7, 1.045, { body: K.wood });
+  for (const z of [18, 23, 28, 33]) light(71, y + 3.2, z, 0xffd9a8, 6, 8);
+  if (ctx.models) {
+    const Mo = ctx.models;
+    Mo.place(B, 'wooden_cutting_board', 78.9, y + 0.96, 28.6, { fit: ['max', 0.45], ry: 0.3 });
+    for (const [id, dz] of [['lemon', 0], ['food_lime_01', 0.1], ['yellow_onion', 0.22], ['food_apple_01', -0.14]]) Mo.place(B, id, 79.0, y + 0.96, 29.6 + dz, { fit: ['max', 0.08] });
+    Mo.place(B, 'croissant', 75.2, y + 1.045, 22, { fit: ['max', 0.14] }); Mo.place(B, 'croissant', 75.5, y + 1.045, 22.1, { fit: ['max', 0.14], ry: 1 });
+    Mo.place(B, 'carrot_cake', 76.3, y + 1.045, 22, { fit: ['max', 0.24] });
+    for (const [z, k] of [[20, 0], [25, 1], [30, 2], [35, 3]]) Mo.place(B, ['food_apple_01', 'food_kiwi_01', 'food_pomegranate_01', 'lemon'][k], 69.5, y + 0.745, z + 0.05, { fit: ['max', 0.08] });
+    Mo.place(B, 'potted_plant_04', 67.2, y, 37.3, { fit: ['y', 1.3] }); Mo.place(B, 'potted_plant_04', 67.2, y, 15.8, { fit: ['y', 1.1] });
+  }
+  out.spots.galley = new THREE.Vector3(77.9, y, 26); out.spots.mess = new THREE.Vector3(72, y, 27);
+}
+
+/**
+ * Salon panoramique (pont C, x 84..96, z -31..-2) : parois bois et tissu, allège habillée sous la baie, plafond à
+ * gorges, parquet sombre, banquettes continues en U autour de tables basses, bar à profil continu. Le PNJ assis
+ * (x 92,55) et `spots.lounge` sont inchangés.
+ */
+function newLounge(ctx, B, out, light, D) {
+  const { mats } = ctx, S = SHIP, y = S.yC, K = interiorKit(mats), H = S.h;
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 84.11, n: 1, a0: -30.89, a1: -2.11, holes: [[-12, -10.2, 2.4]] }));
+  cladWall(B, warmWall(K, y, { axis: 'x', at: -30.89, n: 1, a0: 84.11, a1: 95.89 }));
+  cladWall(B, warmWall(K, y, { axis: 'x', at: -2.11, n: -1, a0: 84.11, a1: 95.89 }));
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 95.89, n: -1, a0: -30.89, a1: -2.11, holes: [[-29, -5, 2.9]] }));
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 95.89, n: -1, a0: -29, a1: -5, h: 0.72, low: true }));
+  coveCeiling(B, K, 84.11, 95.89, -30.89, -2.11, y + H, { field: K.fabric(0x3e342e) });
+  B.box(11.78, 0.02, 28.78, K.woodFloor, [90, y + 0.014, -16.5], null, { cast: false, tex: 3 });
+  for (const [z, c, r] of [[-26, 0x3a4652, 0x8a7a64], [-17.6, 0x6a4632, 0x5a6470], [-9.2, 0x3e4a3e, 0x7a6a5a]]) {
+    const fab = K.fabric(c);
+    D.rug(93.4, y, z, 0, 3.6, 4.4, r, 0x2a2420);
+    banquette(B, K, 92.4, y, z, Math.PI / 2, 3.1, fab);
+    banquette(B, K, 93.27, y, z - 1.95, 0, 2.66, fab);
+    banquette(B, K, 93.27, y, z + 1.95, Math.PI, 2.66, fab);
+    lowTable(B, K, 93.75, y, z, 0, 0.8, 1.5, 0.4);
+  }
+  for (const z of [-21.8, -13.4]) { D.slats('x', 89, 94.6, z, y, 2.2, 0x4a2e1e); D.planterBox(88.2, y, z, 0, 1.4); }
+  counterRun(B, K, 86.4, y, -16, Math.PI / 2, 6, 0.6, 1.05, { body: K.wood, top: K.graphite });
+  for (const [z, k] of [[-27, 2], [-7.6, 3], [-4.2, 4]]) D.art(84.25, y + 1.8, z, Math.PI / 2, 1.6, 1.0, k);
+  for (let z = -18.4; z < -13; z += 1.2) D.stool(87.3, y, z);
+  D.bottleWall(84.35, y, -16, Math.PI / 2, 5);
+  for (const z of [-30.3, -3]) D.plant(85, y, z, 1.4, 'potted_plant_04', z);
+  D.plant(95.4, y, -13.2, 1.1, 'potted_plant_02'); D.plant(95.4, y, -22, 1.1, 'potted_plant_02');
+  for (const z of [-24, -14, -6]) light(90, y + 3.2, z, 0xffe0c0, 7, 9);
+  out.spots.lounge = new THREE.Vector3(91, y, -16);
+}
+
+/**
+ * Coin nuit et petit salon d'une cabine (pont B, x 66..74,5) : parois bois et tissu (trois côtés), plafond à
+ * gorges, bureau-étagère continu le long de la coque, fenêtre-écran encastrée.
+ */
+function newCabin(ctx, B, z0, z1, i) {
+  const S = SHIP, y = S.yB, K = interiorKit(ctx.mats), zc = (z0 + z1) / 2;
+  const mid = i % 2 ? K.fabric(0x6a5646) : K.wood;
+  cladWall(B, warmWall(K, y, { axis: 'x', at: z0 + 0.11, n: 1, a0: 66.11, a1: 74.43, mid, W: 1.4 }));
+  cladWall(B, warmWall(K, y, { axis: 'x', at: z1 - 0.11, n: -1, a0: 66.11, a1: 74.43, mid, W: 1.4 }));
+  cladWall(B, warmWall(K, y, { axis: 'z', at: 66.11, n: 1, a0: z0 + 0.11, a1: z1 - 0.11, mid, W: 1.4 }));
+  coveCeiling(B, K, 66.11, 74.43, z0 + 0.11, z1 - 0.11, y + S.h, { band: 0.5, field: K.fabric(0x3e342e) });
+  const wo = { axis: 'z', at: 66.11, n: 1 };
+  wallDesk(B, K, wo, zc - 2.6, zc + 3.7, y, zc - 0.8);
+  porthole(B, K, wo, zc + 0.45, y + 1.33, 1.0, 0.56);
+  // cloison chambre / petit salon (x 71,4) : soubassement bois, tissu sombre, passage central à encadrement graphite
+  const h = S.h - 0.03, t = 0.12;
+  for (const [a, b] of [[z0 + 0.11, zc - 0.6], [zc + 0.6, z1 - 0.11]]) {
+    B.box(t, 1.0, b - a, K.wood, [71.4, y + 0.5, (a + b) / 2], null, { cast: false });
+    B.box(t, h - 1.0, b - a, K.fabric(0x4e4038), [71.4, y + 1.0 + (h - 1.0) / 2, (a + b) / 2], null, { cast: false });
+    B.box(t + 0.02, 0.02, b - a, K.coveWarm, [71.4, y + 1.01, (a + b) / 2], null, { cast: false });
+    B.colliderBox(t, h, b - a, [71.4, y + h / 2, (a + b) / 2]);
+  }
+  B.box(t, h - 2.2, 1.2, K.fabric(0x4e4038), [71.4, y + 2.2 + (h - 2.2) / 2, zc], null, { cast: false });
+  for (const dz of [-0.63, 0.63]) B.box(t + 0.04, 2.2, 0.06, K.graphite, [71.4, y + 1.1, zc + dz], null, { cast: false });
+  B.box(t + 0.04, 0.06, 1.32, K.graphite, [71.4, y + 2.23, zc], null, { cast: false });
+}
+
+// ------------------------------------------------------------------ machines et soute : variante industrielle
+/** parois industrielles : registres gunmetal, modules de service fréquents, gorge froide, accent orange */
+function indusWall(K, y, extra) {
+  return { K, y, h: SHIP.h, accent: ZONE.machines, mid: K.gunmetal, top: K.graphite, frame: K.graphite, slot: 2, W: 1.6, ...extra };
+}
+/**
+ * Salle des machines (z 38..56, double hauteur) : parois industrielles aux deux niveaux, pupitres à profil continu,
+ * sol composite et périmètre de sécurité lumineux autour du réacteur, garde-corps vitrés de la galerie.
+ * Mêmes collisions (réacteur, pupitres, garde-corps), même `spots.reactor`, même trajet du mécanicien.
+ */
+function newEngine(ctx, B, out, light, D, glass) {
+  const { mats, scene } = ctx, S = SHIP, K = interiorKit(mats), acc = ZONE.machines;
+  for (const y of [S.yA, S.yB]) {
+    const zn = y > 1 ? 38.21 : 38.11;
+    cladWall(B, indusWall(K, y, { axis: 'z', at: 66.11, n: 1, a0: zn, a1: 55.89 }));
+    cladWall(B, indusWall(K, y, { axis: 'z', at: 97.89, n: -1, a0: zn, a1: 55.89 }));
+    cladWall(B, indusWall(K, y, { axis: 'x', at: 55.89, n: -1, a0: 66.11, a1: 97.89 }));
+    cladWall(B, indusWall(K, y, { axis: 'x', at: zn, n: 1, a0: 66.11, a1: 97.89, holes: [[81.1, 82.9, 2.4]] }));
+  }
+  // réacteur (inchangé : turquoise = énergie), collecteurs
+  const rc = new THREE.Vector3(82, 0, 47);
+  B.add(new THREE.CylinderGeometry(2.6, 3.0, 8.4, 32, 1, false), mats.metal(0x5a6066, { rough: 0.35 }), new THREE.Matrix4().makeTranslation(rc.x, 4.2, rc.z), { cast: false, collide: true });
+  const ring = mats.emissive(0x6fdcff, 2.6);
+  for (const y of [1.2, 3.0, 4.8, 6.6]) B.add(new THREE.TorusGeometry(2.75, 0.12, 8, 40).rotateX(Math.PI / 2), ring, new THREE.Matrix4().makeTranslation(rc.x, y, rc.z), { cast: false });
+  for (let a = 0; a < 6; a++) { const ang = (a / 6) * Math.PI * 2; B.pipe([[rc.x + Math.cos(ang) * 2.8, 7.4, rc.z + Math.sin(ang) * 2.8], [rc.x + Math.cos(ang) * 6.5, 7.4, rc.z + Math.sin(ang) * 6.5], [rc.x + Math.cos(ang) * 6.5, 0.4, rc.z + Math.sin(ang) * 6.5]], 0.22, K.gunmetal, { cast: false, flangeMat: K.graphite }); }
+  // pupitres à profil continu (mêmes emprises de collision que les anciens blocs)
+  for (const [x, z, ry] of [[70, 42, Math.PI / 2], [70, 50, Math.PI / 2], [94, 46, -Math.PI / 2]]) {
+    consoleDesk(B, K, x, 0, z, ry, 1.6, acc, ['sys', 'map'], undefined, DESK, false);
+    B.colliderBox(1.6, 1.0, 0.8, [x, 0.5, z], [0, ry, 0]);
+  }
+  // sol : composite, périmètre lumineux autour du réacteur
+  B.box(31.78, 0.02, 17.6, K.floor, [82, 0.012, 47], null, { cast: false, tex: 3 });
+  const r = 5.6;
+  for (const [a, b] of [[[82 - r, 47 - r], [82 + r, 47 - r]], [[82 + r, 47 - r], [82 + r, 47 + r]], [[82 + r, 47 + r], [82 - r, 47 + r]], [[82 - r, 47 + r], [82 - r, 47 - r]]]) floorLine(B, K, a, b, 0.012, acc);
+  D.valvePanel(66.3, 0, 46, Math.PI / 2, 3); D.valvePanel(97.7, 0, 51.5, -Math.PI / 2, 3);
+  D.terminal(97.76, 0, 41.5, -Math.PI / 2, 0x3ac870); D.terminal(66.24, 0, 53.5, Math.PI / 2, 0xd8a62a);
+  D.rack(74, 0, 55.2, Math.PI, 2, 2, 6); D.pallet(90.5, 0, 54.6, 0.1, 2, 9);
+  // galerie du pont B : garde-corps vitrés
+  for (const [a, b] of [[[73, 41], [91, 41]], [[73, 53], [91, 53]], [[73, 41], [73, 53]], [[91, 41], [91, 53]]]) railRun(B, K, a, b, S.yB, acc, glass);
+  zoneLabel(scene, ['RÉACTEUR À FUSION · ACCÈS RÉGLEMENTÉ'], 3.4, 82, S.yB + 3.3, 55.78, Math.PI, '#f2a878');
+  zoneLabel(scene, ['SALLE DES MACHINES'], 2.2, 82, 3.3, 38.22, 0, '#f2a878');
+  for (const z of [41, 53]) light(82, 6, z, 0x9fe8ff, 18, 16);
+  light(70, 3, 47, 0xffd0a0, 8, 10);
+  out.spots.reactor = rc.clone();
+}
+
+/**
+ * Soute (tribord, x 86,6..98, z -14..38, double hauteur) : parois industrielles aux deux niveaux côté coque et
+ * aux pignons, sol composite ; chargement, portique et éclairage inchangés.
+ */
+function newHoldShell(ctx, B) {
+  const { mats, scene } = ctx, S = SHIP, K = interiorKit(mats);
+  cladWall(B, indusWall(K, S.yA, { axis: 'z', at: 97.89, n: -1, a0: -13.89, a1: 37.89 }));
+  cladWall(B, indusWall(K, S.yB, { axis: 'z', at: 97.89, n: -1, a0: -13.89, a1: 37.99 }));
+  cladWall(B, indusWall(K, S.yA, { axis: 'z', at: CX1 + 0.11, n: 1, a0: -13.89, a1: 37.89, holes: [[5, 9, 3.8]] }));
+  for (const y of [S.yA, S.yB]) {
+    cladWall(B, indusWall(K, y, { axis: 'x', at: -13.89, n: 1, a0: y > 1 ? 86.7 : CX1 + 0.11, a1: 97.89, slot: 0 }));
+    cladWall(B, indusWall(K, y, { axis: 'x', at: y > 1 ? 37.99 : 37.89, n: -1, a0: y > 1 ? 86.7 : CX1 + 0.11, a1: 97.89, slot: 0 }));
+  }
+  B.box(13.78, 0.02, 51.78, K.floor, [91, 0.006, 12], null, { cast: false, tex: 3 });
+  zoneLabel(scene, ['SOUTE PRINCIPALE · CHARGE MAX 2 400 T'], 3.6, 97.77, S.yB + 3.3, 12, -Math.PI / 2, '#f2a878');
 }
 
 function strobeUpdater(strobe) {
