@@ -181,12 +181,12 @@ function rover(S, mats, x, y, z, ry) {
 // =============================================================================== Héron HL-0907 : coque extérieure
 // Transport polyvalent de 37 m, prototype de refonte du look selon la charte DA (scratchpad look/da/CHARTE.md) :
 //  - volume architecturé : sections octogonales à arêtes vives (trapèze chanfreiné), avant en coin facetté bas ;
-//  - peau céramique calme en haut, gunmetal en bas (≈ 65 / 35), et 5 grandes plaques par flanc, chanfreinées à
-//    45° (6 à 12 cm d'épaisseur), chacune cernée d'un joint de retrait sombre de 4 cm ;
-//  - verrière fumée affleurante d'un seul tenant (pare-brise + joues), « cadres » réduits à des joints de retrait ;
-//  - nacelles moteur sur pylônes, propulseurs encastrés à 3 anneaux turquoise (S.engines.setThrust) ;
-//  - liseré orange semi-émissif sur les arêtes basses des plaques, greebles seulement dans les creux (gorge de
-//    flanc, tranchée dorsale, baies de soute, fond de pylône), marquages fonctionnels petits.
+//  - peau céramique calme en haut, gunmetal en bas (≈ 65 / 35), grands panneaux AFFLEURANTS qui suivent les
+//    arêtes (relief 1,2 cm, joint sombre de 1 cm : finition « carrosserie », vague 3) ;
+//  - verrière fumée affleurante d'un seul tenant (pare-brise + joues), cadres réduits à des filets fins ;
+//  - nacelles moteur sur pylônes, tuyères en cloche d'origine (S.engines / S.vtolEngines.setThrust) ;
+//  - liseré orange semi-émissif sur les arêtes basses des panneaux, greebles discrets dans la gorge de flanc,
+//    la tranchée dorsale et le fond de pylône, marquages fonctionnels petits.
 // Repère local de l'aire : nez vers -Z. Contrats conservés : S.engines / S.vtolEngines (setThrust), S.thrusters,
 // S.gear, collisions ; emplacements d'armes (shipgear.js HERON_MOUNTS) : ailes (±8,4 ; 3,05 ; 0,4),
 // menton (0 ; 2,3 ; -14), dos (0 ; 8,95 ; 2,4), ventre (0 ; 1,45 ; -9,6).
@@ -238,20 +238,23 @@ function hSkin(S, H, z0, z1, kA, mA, kB, mB, mat, o = {}) {
     }
   }
 }
+/** finition du Héron (retour joueur : plus de plaques « posées ») : relief et joint plafonnés, cf. PLATE_FINISH */
+const HERON_PANEL = { t: 0.012, joint: 0.01 };
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3(), _pd = new THREE.Vector3(), _pn = new THREE.Vector3(), _pm = new THREE.Vector3();
 /**
- * Plaque de blindage sur une facette : dessus en retrait de 35 % de l'épaisseur (chants à 45°, normales
- * vives), pied cerné d'un joint de retrait sombre. o : { z0, z1, kA, mA, kB, mB (bornes, mètres depuis les
- * arêtes), across (plaque à cheval sur le milieu du toit : bornes miroir), depth, mat, joint (matériau), lise }
+ * Panneau AFFLEURANT sur une facette (finition « carrosserie », vague 3) : relief plafonné à 1,2 cm, chant à 45°
+ * de 5 mm, joint sombre de 1 cm autour du pied. o : { z0, z1, kA, mA, kB, mB (bornes, mètres depuis les arêtes),
+ * across (panneau à cheval sur le milieu du toit : bornes miroir), depth (≤ 0,012), mat, joint (matériau), lise }
  */
 function hBevelPlate(S, H, o) {
-  const depth = o.depth ?? 0.08, b = depth * 0.35, segZ = Math.max(1, Math.ceil((o.z1 - o.z0) / (o.dz ?? 0.6)));
+  const depth = Math.min(o.depth ?? 0.012, HERON_PANEL.t), b = Math.min(depth * 0.45, 0.005), jw = HERON_PANEL.joint;
+  const segZ = Math.max(1, Math.ceil((o.z1 - o.z0) / (o.dz ?? 0.6)));
   const range = (s, d) => {
     if (o.across) { const f = (z) => hAng(H, z, o.kA, mval(o.mA, z) + d); return { a0: f, a1: (z) => HPI - f(z) }; }
     return hRange(H, s, o.kA, (z) => mval(o.mA, z) + d, o.kB, (z) => mval(o.mB, z) - d);
   };
   for (const s of o.across ? [1] : o.sides ?? [1, -1]) {
-    const topI = H.patch({ z0: o.z0 + b, z1: o.z1 - b, ...range(s, b), off: depth - 0.005, segZ, segS: 1, metric: true });
+    const topI = H.patch({ z0: o.z0 + b, z1: o.z1 - b, ...range(s, b), off: depth - 0.002, segZ, segS: 1, metric: true });
     const bot = H.patch({ z0: o.z0, z1: o.z1, ...range(s, 0), off: -0.005, segZ, segS: 1 });
     // chants : quadrilatères entre le contour du pied et celui du dessus (grille (segZ + 1) × 2)
     const tp = topI.attributes.position, bp = bot.attributes.position, top = topI.toNonIndexed();
@@ -277,12 +280,12 @@ function hBevelPlate(S, H, o) {
     const g = mergeGeometries([top, w], false);
     g.userData.castShadow = false;
     S.add(g, o.mat);
-    // joint de retrait sombre (4 cm) autour du pied
-    if (o.joint) S.add(H.patch({ z0: o.z0 - 0.04, z1: o.z1 + 0.04, ...range(s, -0.04), off: 0.004, segZ, segS: 1 }), o.joint, [0, 0, 0], null, { cast: false });
-    // liseré fin sur l'arête basse (bord A), posé sur le chanfrein haut de la plaque
+    // joint fin (1 cm) autour du pied
+    if (o.joint) S.add(H.patch({ z0: o.z0 - jw, z1: o.z1 + jw, ...range(s, -jw), off: 0.002, segZ, segS: 1 }), o.joint, [0, 0, 0], null, { cast: false });
+    // liseré fin sur l'arête basse (bord A), peint à fleur du dessus du panneau
     if (o.lise) {
-      const ang = (z) => hAng(H, z, o.kA, mval(o.mA, z) + b + 0.035);
-      S.add(H.strip({ z0: o.z0 + b + 0.04, z1: o.z1 - b - 0.04, angle: s > 0 ? ang : (z) => HPI - ang(z), width: 0.03, depth: 0.008, base: depth - 0.008, segZ }), o.lise);
+      const ang = (z) => hAng(H, z, o.kA, mval(o.mA, z) + b + 0.03);
+      S.add(H.strip({ z0: o.z0 + b + 0.04, z1: o.z1 - b - 0.04, angle: s > 0 ? ang : (z) => HPI - ang(z), width: 0.025, depth: 0.003, base: depth - 0.001, segZ }), o.lise);
     }
   }
 }
@@ -331,29 +334,6 @@ function heronTrim(mats) {
   return (mats.cache[key] = new THREE.MeshStandardMaterial({ color: 0xe0662a, emissive: 0xe0662a, emissiveIntensity: 0.6, roughness: 0.45, metalness: 0 }));
 }
 
-/** anneaux émissifs turquoise des propulseurs : setThrust(0..1) (contrat de Flight : S.engines / S.vtolEngines) */
-class HeronGlow {
-  constructor(color, idle, gain) {
-    this.base = new THREE.Color(color); this.idle = idle; this.gain = gain;
-    this.ring = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true });
-    this.setThrust(0);
-  }
-  setThrust(k) { this.ring.color.copy(this.base).multiplyScalar(this.idle + this.gain * k); }
-}
-
-/** propulseur encastré : manchon, fond sombre, 3 anneaux émissifs, stator à aubes, ogive (face vers +Z) */
-function heronThruster(S, G, M, pos, rot, r, len = 0.5) {
-  const add = (g, m) => S.add(g, m, pos, rot, { cast: false });
-  const sleeve = new THREE.CylinderGeometry(r, r, len, 32, 1, true); sleeve.rotateX(HPI / 2); sleeve.translate(0, 0, len / 2);
-  add(sleeve, M.sleeve);
-  add(new THREE.CircleGeometry(r, 32), M.recess);
-  for (const [a, b] of [[0.86, 0.93], [0.64, 0.7], [0.42, 0.47]]) { const g = new THREE.RingGeometry(r * a, r * b, 40); g.translate(0, 0, 0.012); add(g, G.ring); }
-  const cone = new THREE.ConeGeometry(r * 0.3, r * 0.42, 16); cone.rotateX(HPI / 2); cone.translate(0, 0, r * 0.21 + 0.02);
-  add(cone, M.mech);
-  for (let k = 0; k < 4; k++) { const v = new THREE.BoxGeometry(0.035, r * 1.9, Math.min(0.18, len * 0.8)); v.rotateZ(k * HPI / 4 + HPI / 8); v.translate(0, 0, 0.1); add(v, M.mech); }
-  const lip = new THREE.TorusGeometry(r, 0.035, 6, 36); lip.translate(0, 0, len); add(lip, M.lip);
-}
-
 function heronExterior(S, ctx) {
   const { mats } = ctx;
   // ---------------------------------------------------------------- matériaux (palette de la charte DA)
@@ -365,9 +345,12 @@ function heronExterior(S, ctx) {
   const REC = mats.smooth(0x15181b, 0.8, 0.3, { grime: 0.4, scratch: 0.2, rust: 0, floor: 0.2 });
   const TRIM = heronTrim(mats);
   const K = kitMaterials(mats, { hull: 0xb4b6b3, dark: 0x3a3f44, accent: 0xe0662a, wear: 1.0 });
-  const G = new HeronGlow(0x4fe0d2, 3.2, 3.2), GV = new HeronGlow(0x4fe0d2, 2.4, 3.0);
-  const RECds = ds(REC);
-  const M = { ...K, fin: GUN2, lens: K.lensWhite, sleeve: ds(GUN), recess: REC, lip: GUN2 };
+  // tuyères d'origine (version publiée avant la refonte) : acier réfractaire, col à lueur pilotée par le vol
+  const NZ = nozzleMaterials(mats, { glow: 0x9cc4ff, idle: 0.0, key: 'heron' });
+  const VZ = nozzleMaterials(mats, { glow: 0x8ab8ff, idle: 0.0, key: 'heronv' });
+  const M = { ...K, fin: GUN2, lens: K.lensWhite };
+  const NM = { ...M, outer: NZ.outer, inner: NZ.inner, lip: NZ.lip, glow: NZ.glow };
+  const VM = { ...M, outer: VZ.outer, inner: VZ.inner, lip: VZ.lip, glow: VZ.glow };
   const liner = ds(mats.paint(0x6a7076, { plain: true, rough: 0.6, grime: 0.3 }));
   const glass = heronSmoke(mats);
   const amber = mats.emissive(0xffb347, 4);
@@ -412,7 +395,7 @@ function heronExterior(S, ctx) {
   // ligne basse en biais (plus basse à l'avant) ; ni montant central ni « yeux »
   const GB = -20.6, GT = -16.2, GS = -12.9, NOSE_END = -8.8;
   const gl = (z) => -(0.95 - 0.6 * Math.min(1, Math.max(0, (z - GB) / (GS - GB))));
-  const CH = -2.42, CW = 0.09;   // gorge de flanc (repère : arête 3, en mètres vers le ventre) et sa demi-largeur
+  const CH = -2.42, CW = 0.035;  // gorge de flanc (repère : arête 3, en mètres vers le ventre) et sa demi-largeur (7 cm)
   const LOW = [GUN, GUN];        // ventre et chanfrein bas
   const cuts = [zN, GB, GT, GS, -10.0, NOSE_END, 12.5, 14.6, zT];
   for (let i = 0; i < cuts.length - 1; i++) {
@@ -432,67 +415,66 @@ function heronExterior(S, ctx) {
       const trench = za >= -10 - 1e-6;
       hSkin(S, H, za, zb, 2, 0, 3, CH - CW, GUN, { dz });
       hSkin(S, H, za, zb, 3, CH - CW, 3, CH + CW, REC, { dz });
-      hSkin(S, H, za, zb, 3, CH + CW, 5, trench ? -0.22 : 0, CER, { dz });
-      if (trench) hSkin(S, H, za, zb, 5, -0.22, 5, 0, REC, { dz });
+      hSkin(S, H, za, zb, 3, CH + CW, 5, trench ? -0.1 : 0, CER, { dz });
+      if (trench) hSkin(S, H, za, zb, 5, -0.1, 5, 0, REC, { dz });
       if (zb <= NOSE_END + 1e-6) hSkin(S, H, za, zb, 0, 0, 5, 0, liner, lin);
     }
   }
   S.add(H.cap0, GUN);
   S.add(H.cap1, GUN);
   collide(H.patch({ z0: zN, z1: NOSE_END, a0: -HPI / 2 + 1e-3, a1: 3 * HPI / 2 - 1e-3, segZ: 16, segS: 28 }));
-  // joints de verrière : retraits sombres de 4-5 cm affleurants (pas de montants), sur les arêtes et le pourtour
-  const FR = { mat: REC, depth: 0.018, base: -0.015 };
-  hLine(S, H, { z0: GB, z1: GS, k: 3, m: gl, w: 0.05, ...FR });
-  hLine(S, H, { z0: GB, z1: GS, k: 3, m: 0, w: 0.04, ...FR });
-  hLine(S, H, { z0: GB, z1: GS, k: 4, m: 0, w: 0.04, ...FR });
-  hBand(S, H, { z: GB, w: 0.05, kA: 3, mA: gl(GB), kB: 5, mB: 0, ...FR });
-  hBand(S, H, { z: GT, w: 0.045, kA: 4, mA: 0, kB: 5, mB: 0, ...FR });
-  hBand(S, H, { z: GS, w: 0.05, kA: 3, mA: gl(GS), kB: 4, mB: 0, ...FR });
+  // joints de verrière : filets sombres de 1,5 à 2 cm affleurants (pas de montants), sur les arêtes et le pourtour
+  const FR = { mat: REC, depth: 0.006, base: -0.003 };
+  hLine(S, H, { z0: GB, z1: GS, k: 3, m: gl, w: 0.02, ...FR });
+  hLine(S, H, { z0: GB, z1: GS, k: 3, m: 0, w: 0.015, ...FR });
+  hLine(S, H, { z0: GB, z1: GS, k: 4, m: 0, w: 0.015, ...FR });
+  hBand(S, H, { z: GB, w: 0.02, kA: 3, mA: gl(GB), kB: 5, mB: 0, ...FR });
+  hBand(S, H, { z: GT, w: 0.015, kA: 4, mA: 0, kB: 5, mB: 0, ...FR });
+  hBand(S, H, { z: GS, w: 0.02, kA: 3, mA: gl(GS), kB: 4, mB: 0, ...FR });
 
-  // ---------------------------------------------------------------- plaques de blindage (5 par flanc + dos)
-  const P = (o) => hBevelPlate(S, H, { joint: REC, ...o });
-  // joue du nez : longe la verrière (ligne basse parallèle), liseré sur l'arête basse
-  P({ z0: -21.2, z1: -13.3, kA: 2, mA: 0.22, kB: 3, mB: (z) => gl(z) - 0.16, mat: CER, depth: 0.1, dz: 0.35, lise: TRIM });
-  // flanc haut, en deux plaques décalées ; flanc bas gunmetal ; chanfrein haut ; dos (deux demi-plaques, tranchée)
-  P({ z0: -12.4, z1: 2.4, kA: 3, mA: CH + CW + 0.16, kB: 3, mB: -0.32, mat: CER, depth: 0.1, lise: TRIM });
-  P({ z0: 2.8, z1: 14.2, kA: 3, mA: CH + CW + 0.16, kB: 3, mB: -0.32, mat: CER, depth: 0.1, lise: TRIM });
-  P({ z0: -9.6, z1: 4.9, kA: 2, mA: 0.3, kB: 3, mB: CH - CW - 0.16, mat: GUN2, depth: 0.08 });
-  P({ z0: -8.2, z1: 11.6, kA: 3, mA: 0.2, kB: 4, mB: -0.2, mat: CER, depth: 0.07 });
-  P({ z0: -9.6, z1: 0.9, kA: 4, mA: 0.4, kB: 5, mB: -0.42, mat: CER, depth: 0.07 });
-  P({ z0: 3.9, z1: 13.8, kA: 4, mA: 0.4, kB: 5, mB: -0.42, mat: CER, depth: 0.07 });
-  P({ z0: GT + 0.4, z1: -11.2, kA: 4, mA: 0.25, across: true, mat: CER, depth: 0.06, dz: 0.4 });
-  // baies de soute en retrait gunmetal (flanc bas arrière) : panneau en creux, points de levage, consigne d'arrimage
+  // ---------------------------------------------------------------- panneaux affleurants (finition « carrosserie »)
+  // peu de panneaux, grands, qui suivent les arêtes : joue du nez le long de la verrière, flanc haut d'un seul
+  // tenant (un joint transversal au droit du couple 2,6), chanfrein haut, dos en deux panneaux de part et d'autre
+  // de la tourelle ; relief 1 cm, joint 1 cm, le ton céramique / gunmetal fait le reste
+  const P = (o) => hBevelPlate(S, H, { joint: REC, depth: 0.012, ...o });
+  const E = 0.014;   // marge aux arêtes vives : les joints de deux panneaux voisins se rejoignent sur l'arête
+  P({ z0: -21.2, z1: -13.3, kA: 2, mA: E, kB: 3, mB: (z) => gl(z) - 0.03, mat: CER, dz: 0.35, lise: TRIM });
+  P({ z0: -12.6, z1: 2.59, kA: 3, mA: CH + CW + E, kB: 3, mB: -E, mat: CER, lise: TRIM });
+  P({ z0: 2.61, z1: 14.4, kA: 3, mA: CH + CW + E, kB: 3, mB: -E, mat: CER, lise: TRIM });
+  P({ z0: -9.8, z1: 5.99, kA: 2, mA: E, kB: 3, mB: CH - CW - E, mat: GUN2 });
+  P({ z0: -10.0, z1: 14.4, kA: 3, mA: E, kB: 4, mB: -E, mat: CER });
+  P({ z0: -10.0, z1: 0.9, kA: 4, mA: E, kB: 5, mB: -0.1 - E, mat: CER });
+  P({ z0: 3.9, z1: 14.4, kA: 4, mA: E, kB: 5, mB: -0.1 - E, mat: CER });
+  P({ z0: GT + 0.3, z1: -10.6, kA: 4, mA: E, across: true, mat: CER, dz: 0.4 });
+  // baies de soute (flanc bas arrière) : deux portes gunmetal affleurantes (joint fin, sans cadre), points de
+  // levage, consigne d'arrimage
   for (const s of [1, -1]) {
-    const bz0 = 6.0, bz1 = 13.6, m0 = 0.3, m1 = CH - CW - 0.16;
-    hSkin(S, H, bz0, bz1, 2, m0, 3, m1, REC, { off: 0.003, dz: 8, sides: [s] });
-    S.add(H.raised({ z0: bz0 + 0.12, z1: bz1 - 0.12, ...hRange(H, s, 2, m0 + 0.12, 3, m1 - 0.12), depth: 0.025, base: -0.01, segZ: 1, segS: 1 }), GUN);
+    const bz0 = 6.01, bz1 = 14.4, m0 = E, m1 = CH - CW - E;
+    for (const [z0, z1] of [[bz0, 10.19], [10.21, bz1]]) P({ z0, z1, kA: 2, mA: m0, kB: 3, mB: m1, mat: GUN, sides: [s] });
     for (const z of [bz0 + 0.45, bz1 - 0.45]) for (const m of [m0 + 0.4, m1 - 0.4]) {
-      const q = hOn(H, z, s, m > 0 ? 2 : 3, m, 0.03);
+      const q = hOn(H, z, s, m > 0 ? 2 : 3, m, 0.02);
       S.add(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 8), K.hazard, q.pos, q.rot, { cast: false });
     }
     const ang = (z) => hAng(H, z, 3, m1 - 0.3), a = s > 0 ? ang : (z) => HPI - ang(z);
-    decal(H.patch({ z0: bz0 + 0.7, z1: bz0 + 2.2, angle: a, height: 0.08, off: 0.03, uv: rBay.uv, readable: true, segZ: 1, segS: 1 }));
+    decal(H.patch({ z0: bz0 + 0.7, z1: bz0 + 2.2, angle: a, height: 0.08, off: 0.016, uv: rBay.uv, readable: true, segZ: 1, segS: 1 }));
     const al = (z) => hAng(H, z, 2, m0 + 0.62), a2 = s > 0 ? al : (z) => HPI - al(z);
-    decal(H.patch({ z0: bz0 + 0.2, z1: bz0 + 0.7, angle: a2, height: 0.08, off: 0.03, uv: rLift.uv, readable: true, segZ: 1, segS: 1 }));
+    decal(H.patch({ z0: bz0 + 0.2, z1: bz0 + 0.7, angle: a2, height: 0.08, off: 0.016, uv: rLift.uv, readable: true, segZ: 1, segS: 1 }));
   }
-  // collier de poupe : cadre épais autour de la porte de soute
-  hBand(S, H, { z: 14.8, w: 0.36, kA: 0, mA: 0, kB: 5, mB: 0, mat: GUN2, depth: 0.12, base: -0.01 });
+  // collier de poupe : bande gunmetal affleurante (1,2 cm) autour de la porte de soute
+  hBand(S, H, { z: 14.75, w: 0.4, kA: 0, mA: 0, kB: 5, mB: 0, mat: GUN2, depth: 0.012, base: -0.002 });
 
   // ---------------------------------------------------------------- détails dans les creux
-  // gorge de flanc : deux conduites, colliers, boîtiers, purges (sur le retrait sombre)
+  // gorge de flanc (7 cm) : une conduite à fleur, colliers bas, purges ambre
   for (const s of [1, -1]) {
-    for (const [dm, r] of [[-0.035, 0.032], [0.035, 0.022]]) {
-      const A = hOn(H, -12.3, s, 3, CH + dm, 0.04).pos, B = hOn(H, -10.0, s, 3, CH + dm, 0.04).pos, C = hOn(H, 14.5, s, 3, CH + dm, 0.04).pos;
-      S.add(rodBetween(new THREE.Vector3(...A), new THREE.Vector3(...B), r, 6), K.mech, [0, 0, 0], null, { cast: false });
-      S.add(rodBetween(new THREE.Vector3(...B), new THREE.Vector3(...C), r, 6), dm < 0 ? K.mech : K.bare, [0, 0, 0], null, { cast: false });
-    }
-    for (let z = -11.5; z < 14.2; z += 1.6) { const q = hOn(H, z, s, 3, CH, 0.04); S.add(bevelBox(0.13, 0.06, 0.08, 0.01), GUN2, q.pos, q.rot, { cast: false }); }
-    for (const [z, w] of [[-7.4, 0.6], [-1.0, 0.9], [4.4, 0.5], [9.6, 0.8], [12.6, 0.4]]) { const q = hOn(H, z, s, 3, CH, 0.05); S.add(bevelBox(0.13, 0.08, w, 0.015), K.service, q.pos, q.rot, { cast: false }); }
-    for (const z of [-5.2, 7.1]) { const q = hOn(H, z, s, 3, CH, 0.06); S.add(new THREE.BoxGeometry(0.05, 0.02, 0.05), amber, q.pos, q.rot, { cast: false }); }
+    const A = hOn(H, -12.3, s, 3, CH, 0.012).pos, B = hOn(H, -10.0, s, 3, CH, 0.012).pos, C = hOn(H, 14.5, s, 3, CH, 0.012).pos;
+    S.add(rodBetween(new THREE.Vector3(...A), new THREE.Vector3(...B), 0.02, 6), K.mech, [0, 0, 0], null, { cast: false });
+    S.add(rodBetween(new THREE.Vector3(...B), new THREE.Vector3(...C), 0.02, 6), K.mech, [0, 0, 0], null, { cast: false });
+    for (let z = -11.5; z < 14.2; z += 3.2) { const q = hOn(H, z, s, 3, CH, 0.008); S.add(bevelBox(0.06, 0.03, 0.06, 0.008), GUN2, q.pos, q.rot, { cast: false }); }
+    for (const z of [-5.2, 7.1]) { const q = hOn(H, z, s, 3, CH, 0.01); S.add(new THREE.BoxGeometry(0.04, 0.02, 0.05), amber, q.pos, q.rot, { cast: false }); }
   }
-  // tranchée dorsale : conduites, boîtiers, capteur affleurant
-  for (const x of [-0.09, 0.09]) S.add(rodBetween(new THREE.Vector3(x, 8.74, -9.9), new THREE.Vector3(x, 8.74, 14.4), 0.04, 6), x < 0 ? K.mech : K.bare, [0, 0, 0], null, { cast: false });
-  for (const [x, z, l] of [[0.07, -8.2, 0.7], [-0.07, -6.1, 0.4], [0.07, -1.6, 0.5], [-0.07, 5.4, 0.9], [0.07, 8.8, 0.4], [-0.07, 11.6, 0.6], [0.07, 13.2, 0.5]]) S.add(bevelBox(0.2, 0.12, l, 0.02), z > 9 ? GUN2 : K.service, [x, 8.75, z], null, { cast: false });
+  // tranchée dorsale (20 cm) : deux conduites, boîtiers bas, capteur affleurant
+  for (const x of [-0.05, 0.05]) S.add(rodBetween(new THREE.Vector3(x, 8.715, -9.9), new THREE.Vector3(x, 8.715, 14.4), 0.025, 6), x < 0 ? K.mech : K.bare, [0, 0, 0], null, { cast: false });
+  for (const [x, z, l] of [[0.04, -8.2, 0.7], [-0.04, -1.6, 0.5], [0.04, 5.4, 0.9], [-0.04, 11.6, 0.6]]) S.add(bevelBox(0.1, 0.05, l, 0.012), GUN2, [x, 8.72, z], null, { cast: false });
   S.add(new THREE.CylinderGeometry(0.17, 0.18, 0.06, 8), REC, [0, 8.73, -3.9]);
   S.add(new THREE.SphereGeometry(0.14, 12, 6, 0, HPI * 2, 0, HPI / 2), mats.smooth(0x1b2228, 0.12, 0.3), [0, 8.74, -3.9], null, { cast: false });
   // couronne de tourelle : socle octogonal à facettes, anneau, capot
@@ -537,18 +519,18 @@ function heronExterior(S, ctx) {
   for (const s of [-1, 1]) {
     S.add(bevelBox(0.3, hold.y1 - hold.y0 + 0.3, 0.3, 0.06), GUN2, [s * (hold.x + 0.15), (hold.y0 + hold.y1) / 2 + 0.1, zT + 0.05]);
     S.add(bevelBox(0.06, hold.y1 - hold.y0, 0.62, 0.02), K.mech, [s * (hold.x - 0.03), (hold.y0 + hold.y1) / 2, 14.7]);
-    // cloison : deux grandes plaques céramique (joint sombre), grilles et trappe dans le creux central
-    S.add(bevelBox(2.08, 2.68, 0.02, 0.005), REC, [s * 2.4, 6.9, zT + 0.012]);
-    S.add(bevelBox(2.0, 2.6, 0.08, 0.025), CER, [s * 2.4, 6.9, zT + 0.04]);
+    // cloison : deux grands panneaux céramique affleurants (joint fin), grilles et trappe au centre
+    S.add(bevelBox(2.02, 2.62, 0.01, 0.003), REC, [s * 2.4, 6.9, zT + 0.006]);
+    S.add(bevelBox(2.0, 2.6, 0.024, 0.005), CER, [s * 2.4, 6.9, zT + 0.012]);
     S.parts(ventPanel(0.56, 0.44, 0.05), M, [s * 0.95, 7.62, zT], [HPI / 2, 0, 0]);
     S.add(new THREE.BoxGeometry(0.07, 0.07, 0.03), amber, [s * 3.7, 6.0, zT + 0.02], null, { cast: false });
-    S.add(bevelBox(0.03, 2.5, 0.015, 0.005), TRIM, [s * 1.43, 6.9, zT + 0.085], null, { cast: false });
+    S.add(bevelBox(0.03, 2.5, 0.015, 0.005), TRIM, [s * 1.43, 6.9, zT + 0.025], null, { cast: false });
   }
   S.add(bevelBox(7.24, 0.06, 0.62, 0.02), K.mech, [0, hold.y1 - 0.03, 14.7]);
-  S.add(bevelBox(1.2, 1.4, 0.06, 0.02), GUN, [0, 6.6, zT + 0.04]);
-  S.add(bevelBox(0.3, 0.04, 0.06, 0.01), amber, [0, 7.36, zT + 0.07], null, { cast: false });
-  { const d = planeDecal(1.3, 0.08, rCrew.uv); d.translate(-2.4, 5.75, zT + 0.082); decal(d); }
-  { const d = planeDecal(1.4, 0.175, rReg.uv); d.translate(2.6, 5.8, zT + 0.082); decal(d); }
+  S.add(bevelBox(1.2, 1.4, 0.024, 0.005), GUN, [0, 6.6, zT + 0.012]);
+  S.add(bevelBox(0.3, 0.04, 0.06, 0.01), amber, [0, 7.36, zT + 0.03], null, { cast: false });
+  { const d = planeDecal(1.3, 0.08, rCrew.uv); d.translate(-2.4, 5.75, zT + 0.026); decal(d); }
+  { const d = planeDecal(1.4, 0.175, rReg.uv); d.translate(2.6, 5.8, zT + 0.026); decal(d); }
 
   // ---------------------------------------------------------------- immatriculation : une par flanc, près d'une arête
   for (const s of [1, -1]) {
@@ -557,7 +539,7 @@ function heronExterior(S, ctx) {
   }
 
   // ---------------------------------------------------------------- ailes basses en caisson, pylônes d'emport, nacelles VTOL
-  const WY = 3.75, WR = 4.3, SPAN = 5.7;
+  const WY = 3.75, WR = 4.3, SPAN = 5.7, VLEN = 0.55, VTY = WY - 0.5 - VLEN;
   for (const s of [-1, 1]) {
     const W = wingPanel({ span: SPAN, root: [-3.4, 7.4, 0.22], tip: [-0.5, 5.9, 0.22], le: 0.2, te: 0.12, seg: 1 });
     const wg = W.geometry;
@@ -565,15 +547,15 @@ function heronExterior(S, ctx) {
     wg.translate(s * WR, WY, 0);
     S.add(wg, GUN, [0, 0, 0], null, { cast: true });
     collide(wg);
-    // plaque céramique d'extrados (épaisseur visible, joint au bord d'attaque et au bord de fuite), liseré
+    // panneau céramique d'extrados affleurant (1,2 cm), liseré peint
     const a0 = W.at(0.25), a1 = W.at(SPAN - 0.55);
     const fl = (a) => [a.zle + (a.zte - a.zle) * 0.2 + 0.1, a.zte - (a.zte - a.zle) * 0.12 - 0.1];
     const [r0, r1] = fl(a0), [t0, t1] = fl(a1);
     const pts = [[WR + 0.25, r0], [WR + SPAN - 0.55, t0], [WR + SPAN - 0.55, t1 - 0.6], [WR + SPAN - 1.15, t1], [WR + 0.25, r1]].map(([x, z]) => [s * x, z]);
-    S.add(planSlab(pts, WY + 0.215, 0.08, 0.025), CER, [0, 0, 0], null, { cast: false });
+    S.add(planSlab(pts, WY + 0.216, 0.012, 0.004), CER, [0, 0, 0], null, { cast: false });
     const lp = [[WR + 0.3, r0 + 0.06], [WR + SPAN - 0.6, t0 + 0.06], [WR + SPAN - 0.6, t0 + 0.09], [WR + 0.3, r0 + 0.09]].map(([x, z]) => [s * x, z]);
-    S.add(planSlab(lp, WY + 0.29, 0.008, 0), TRIM, [0, 0, 0], null, { cast: false });
-    { const d = planeDecal(1.1, 0.08, rWalk.uv); d.rotateX(-HPI / 2); d.translate(s * (WR + 1.2), WY + 0.297, 4.4); decal(d); }
+    S.add(planSlab(lp, WY + 0.228, 0.003, 0), TRIM, [0, 0, 0], null, { cast: false });
+    { const d = planeDecal(1.1, 0.08, rWalk.uv); d.rotateX(-HPI / 2); d.translate(s * (WR + 1.2), WY + 0.231, 4.4); decal(d); }
     // pylône d'emport (point d'accrochage d'arme sous l'aile), noyé dans l'intrados
     S.add(bevelBox(0.36, 0.34, 2.3, 0.06), GUN2, [s * 8.4, WY - 0.22 - 0.12, 0.6]);
     S.add(bevelBox(0.5, 0.06, 1.5, 0.02), K.mech, [s * 8.4, WY - 0.22 - 0.31, 0.6]);
@@ -590,16 +572,20 @@ function heronExterior(S, ctx) {
     hSkin(S, PH, -0.9, 8.1, 0, 0, 2, 0, GUN, { dz: 0.4 });
     hSkin(S, PH, -0.9, 8.1, 2, 0, 5, 0, CER, { dz: 0.4 });
     S.add(PH.cap0, CER); S.add(PH.cap1, GUN);
-    hBevelPlate(S, PH, { z0: 1.2, z1: 7.6, kA: 2, mA: 0.12, kB: 3, mB: -0.1, mat: GUN2, depth: 0.06, joint: REC, lise: TRIM });
+    hBevelPlate(S, PH, { z0: 0.5, z1: 6.9, kA: 2, mA: 0.014, kB: 3, mB: -0.014, mat: GUN2, joint: REC, lise: TRIM });
     collide(skinHull([{ z: -0.9, w: 0.3, h: 0.16, x: vx, y: WY }, { z: 0.5, w: 0.76, h: 0.58, x: vx, y: WY }, { z: 8.1, w: 0.5, h: 0.38, x: vx, y: WY }], { radial: 10, steps: 2 }).geometry);
-    heronThruster(S, GV, M, [vx, WY - 0.57, 3.8], [HPI / 2, 0, 0], 0.42, 0.12);
+    // tuyère en cloche d'origine, orientée vers le bas, col juste au-dessus du ventre ; collier mécanique au pied
+    S.parts(bellNozzle({ rt: 0.26, re: 0.5, len: VLEN, wall: 0.04, seg: 24, mount: 0.12, gimbal: false, bands: 1 }), VM, [vx, WY - 0.5, 3.8], [HPI / 2, 0, 0]);
+    S.add(new THREE.TorusGeometry(0.36, 0.035, 6, 24), K.mech, [vx, WY - 0.565, 3.8], [HPI / 2, 0, 0], { cast: false });
     S.parts(lightPod({ r: 0.06 }), M, [s * 11.09, WY, 3.8], [0, 0, -s * HPI / 2]);
     S.navLight([s * 11.2, WY, 3.8], s < 0 ? 0xff3b30 : 0x3be07a, 0);
     S.parts(lightPod({ r: 0.05 }), M, [vx, WY, 8.12], [HPI / 2, 0, 0]);
   }
 
-  // ---------------------------------------------------------------- nacelles moteur sur pylônes
-  const EX = 6.95, EY = 7.0, NZ0 = 3.4, NZE = 16.0, NZF = 15.3;
+  // ---------------------------------------------------------------- nacelles moteur sur pylônes + tuyères en cloche
+  // nacelle facettée (section de la coque) à arrière-corps rétreint, tuyère en cloche d'origine (avant la refonte
+  // du look) sortant du culot ; panneaux affleurants
+  const EX = 6.95, EY = 7.0, NZ0 = 3.4, NZR = 14.6, NZE = 15.6, NOZ = { rt: 0.42, re: 0.98, len: 1.65, mount: 0.55 };
   for (const s of [-1, 1]) {
     const nx = s * EX;
     const sec = { w: 1.2, tw: 0.98, h: 1.0, hb: 1.2, x: nx, y: EY, c: 0.4, r: 0.05 };
@@ -607,39 +593,39 @@ function heronExterior(S, ctx) {
       { z: NZ0, w: 0.3, tw: 0.2, h: 0.22, hb: 0.3, x: nx, y: EY, c: 0.08, r: 0.03 },
       { z: 4.7, w: 0.95, tw: 0.74, h: 0.76, hb: 0.95, x: nx, y: EY, c: 0.3, r: 0.04 },
       { z: 6.4, ...sec },
-      { z: NZE, ...sec },
-    ], { radial: 8, steps: 3, cap0: true });
+      { z: NZR, ...sec },
+      { z: NZE, w: 0.94, tw: 0.78, h: 0.8, hb: 0.94, x: nx, y: EY, c: 0.32, r: 0.04 },
+    ], { radial: 8, steps: 3, cap0: true, cap1: true });
     hSkin(S, N, NZ0, NZE, 0, 0, 2, 0, GUN, { dz: 0.4 });
-    hSkin(S, N, NZ0, NZE, 2, 0, 3, 0, CER, { dz: 0.4 });
-    hSkin(S, N, NZ0, NZE, 3, 0, 5, 0, CER, { dz: 0.4 });
+    hSkin(S, N, NZ0, NZE, 2, 0, 5, 0, CER, { dz: 0.4 });
     S.add(N.cap0, CER);
-    // manchon arrière : doublure sombre (vue depuis l'arrière), fond du logement des propulseurs
-    hSkin(S, N, NZF, NZE, 0, 0, 5, 0, RECds, { off: -0.05, dz: 1, opts: { cast: false } });
-    S.add(skinHull([{ z: NZF - 1, ...sec }, { z: NZF, ...sec }], { radial: 8, steps: 1, cap1: true }).cap1, REC);
-    // plaques : dos céramique d'un tenant (à cheval), chanfreins hauts (liseré), flanc gunmetal
-    hBevelPlate(S, N, { z0: 6.6, z1: 14.9, kA: 4, mA: 0.12, across: true, mat: CER, depth: 0.07, joint: REC });
-    hBevelPlate(S, N, { z0: 7.4, z1: 15.2, kA: 3, mA: 0.1, kB: 4, mB: -0.1, mat: CER, depth: 0.08, joint: REC, lise: TRIM });
-    hBevelPlate(S, N, { z0: 8.2, z1: 14.6, kA: 2, mA: 0.15, kB: 3, mB: -0.15, mat: GUN, depth: 0.06, joint: REC });
-    // propulseur encastré (contrat : S.thrusters.main) ; consigne de souffle sur le flanc extérieur
-    heronThruster(S, G, M, [nx, EY - 0.08, NZF], null, 0.88);
+    S.add(N.cap1, K.mech);
+    // panneaux affleurants : dos d'un tenant (à cheval), chanfreins hauts (liseré), flanc gunmetal ; anneau
+    // pare-chaleur en métal nu sur l'arrière-corps
+    hBevelPlate(S, N, { z0: 6.4, z1: NZR - 0.05, kA: 4, mA: 0.014, across: true, mat: CER, joint: REC });
+    hBevelPlate(S, N, { z0: 6.4, z1: NZR - 0.05, kA: 3, mA: 0.014, kB: 4, mB: -0.014, mat: CER, joint: REC, lise: TRIM });
+    hBevelPlate(S, N, { z0: 6.4, z1: NZR - 0.05, kA: 2, mA: 0.014, kB: 3, mB: -0.014, mat: GUN2, joint: REC });
+    hBand(S, N, { z: NZE - 0.22, w: 0.3, kA: 0, mA: 0, kB: 5, mB: 0, mat: K.bare, depth: 0.012, base: -0.002 });
+    S.parts(bellNozzle({ rt: NOZ.rt, re: NOZ.re, len: NOZ.len, wall: 0.05, seg: 32, mount: NOZ.mount, bands: 2 }), NM, [nx, EY, NZE + 0.01]);
     {
       const sd = (z) => hAng(N, z, 2, 0.4), ang = s > 0 ? sd : (z) => HPI - sd(z);
-      decal(N.patch({ z0: 14.9, z1: 15.8, angle: ang, height: 0.08, off: 0.008, uv: rBlast.uv, readable: true, segZ: 1, segS: 1 }));
+      decal(N.patch({ z0: 13.3, z1: 14.2, angle: ang, height: 0.08, off: 0.016, uv: rBlast.uv, readable: true, segZ: 1, segS: 1 }));
     }
-    { const q = hOn(N, 15.6, s, 1, -0.05, 0.08); S.parts(rcsBlock({ size: 0.28, dirs: ['-y', s > 0 ? '+x' : '-x'] }), M, q.pos, q.rot); }
-    // pylône : dalle balayée entre le flanc et la nacelle, plaque céramique, liseré, greebles dans le creux dessous
+    { const q = hOn(N, 13.9, s, 1, -0.05, 0.04); S.parts(rcsBlock({ size: 0.28, dirs: ['-y', s > 0 ? '+x' : '-x'] }), M, q.pos, q.rot); }
+    // pylône : dalle balayée entre le flanc et la nacelle, panneau céramique affleurant, liseré, greebles dessous
     const pX0 = 4.1, pX1 = EX - 1.05;
-    S.add(planSlab([[pX0, 5.4], [pX1, 7.6], [pX1, 14.6], [pX0, 14.6]].map(([x, z]) => [s * x, z]), 6.25, 0.78, 0.04), GUN, [0, 0, 0], null, { cast: true });
-    S.add(planSlab([[pX0 + 0.32, 6.25], [pX1 - 0.05, 8.3], [pX1 - 0.05, 14.25], [pX0 + 0.32, 14.25]].map(([x, z]) => [s * x, z]), 7.0, 0.08, 0.025), CER, [0, 0, 0], null, { cast: false });
-    S.add(planSlab([[pX0 + 0.36, 6.33], [pX1 - 0.1, 8.37], [pX1 - 0.1, 8.41], [pX0 + 0.36, 6.37]].map(([x, z]) => [s * x, z]), 7.076, 0.008, 0), TRIM, [0, 0, 0], null, { cast: false });
+    S.add(planSlab([[pX0, 5.4], [pX1, 7.6], [pX1, 14.4], [pX0, 14.4]].map(([x, z]) => [s * x, z]), 6.25, 0.78, 0.04), GUN, [0, 0, 0], null, { cast: true });
+    S.add(planSlab([[pX0 + 0.06, 5.55], [pX1 - 0.01, 7.75], [pX1 - 0.01, 14.34], [pX0 + 0.06, 14.34]].map(([x, z]) => [s * x, z]), 7.028, 0.012, 0.004), CER, [0, 0, 0], null, { cast: false });
+    S.add(planSlab([[pX0 + 0.12, 5.7], [pX1 - 0.06, 7.86], [pX1 - 0.06, 7.885], [pX0 + 0.12, 5.725]].map(([x, z]) => [s * x, z]), 7.04, 0.003, 0), TRIM, [0, 0, 0], null, { cast: false });
     for (const z of [9.4, 11.2, 13.0]) S.add(bevelBox(0.9, 0.12, 0.3, 0.02), K.service, [s * 5.0, 6.2, z], null, { cast: false });
-    S.add(rodBetween(new THREE.Vector3(s * 4.4, 6.18, 8.0), new THREE.Vector3(s * 4.4, 6.18, 14.4), 0.035, 6), K.mech, [0, 0, 0], null, { cast: false });
-    S.cbox(2.6, 2.4, 12.6, [nx, EY - 0.1, 9.7]);
-    S.cbox(pX1 - pX0, 0.8, 8.0, [s * (pX0 + pX1) / 2, 6.65, 10.6]);
+    S.add(rodBetween(new THREE.Vector3(s * 4.4, 6.18, 8.0), new THREE.Vector3(s * 4.4, 6.18, 14.2), 0.035, 6), K.mech, [0, 0, 0], null, { cast: false });
+    S.cbox(2.6, 2.4, 13.9, [nx, EY - 0.1, 10.3]);
+    S.cbox(pX1 - pX0, 0.8, 8.0, [s * (pX0 + pX1) / 2, 6.65, 10.4]);
   }
-  S.engines = G;           // anneaux des propulseurs principaux : setThrust(0..1), piloté par Flight
-  S.vtolEngines = GV;      // propulseurs VTOL de saumon
-  S.thrusters = { main: [[-EX, EY - 0.08, NZF + 0.3], [EX, EY - 0.08, NZF + 0.3]], vtol: [[-10.35, WY - 0.6, 3.8], [10.35, WY - 0.6, 3.8]] };
+  const NZX = NZE + 0.01 + NOZ.len;   // plan de sortie des tuyères (départ des plumes de vol)
+  S.engines = NZ;          // tuyères principales : setThrust(0..1), piloté par Flight
+  S.vtolEngines = VZ;      // tuyères VTOL de saumon
+  S.thrusters = { main: [[-EX, EY, NZX], [EX, EY, NZX]], vtol: [[-10.35, VTY, 3.8], [10.35, VTY, 3.8]] };
 
   // ---------------------------------------------------------------- ventre : berceau minier, trappes, purges
   S.add(bevelBox(1.9, 0.12, 2.9, 0.04), GUN2, [0, belly(-9.4) - 0.02, -9.4]);
@@ -957,15 +943,14 @@ function buildMulet(ctx) {
   const pad = PADS.p3;
   const S = new ShipCtx(ctx, pad, 'mulet');
   const { mats } = ctx;
-  // « utilitaire industriel moderne » (charte DA : gunmetal dominant 60/40, plaques épaisses de 12 cm vissées
-  // par 4 points, joint de retrait sombre, liseré ambre semi-émissif, propulseurs noyés à 2 anneaux turquoise)
+  // « utilitaire industriel moderne » (charte DA : gunmetal dominant 60/40, grands panneaux affleurants à joint fin
+  // de 1 cm, liseré ambre semi-émissif ; tuyères en cloche d'origine, sans anneaux lumineux)
   const K = kitMaterials(mats, { hull: 0x4a5056, dark: 0x2a2f33, accent: 0xe8962a, service: 0x3a3f44, key: 'mulet2' });
   K.hull = mats.paint(0x4a5056, { kind: 'wide', uv: 1, grime: 0.95, scratch: 0.9, rust: 0.06, floor: 0.5, ns: 0.7, k: 'mulet2skin' });
   K.black = mats.cache.mulet2_recess || (mats.cache.mulet2_recess = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.8, metalness: 0.3 }));
   K.accent = mats.cache.mulet2_trim || (mats.cache.mulet2_trim = new THREE.MeshStandardMaterial({ color: 0xe8962a, roughness: 0.45, metalness: 0.1, emissive: 0xe8962a, emissiveIntensity: 0.6 }));
   const plateO = mats.paint(0xc9ccc8, { kind: 'smooth', uv: 1, grime: 0.9, scratch: 0.9, rust: 0.04, floor: 0.5, ns: 0.6, k: 'mulet2C' });   // céramique
   const plateG = mats.paint(0x3a3f44, { kind: 'smooth', uv: 1, grime: 0.9, scratch: 0.9, rust: 0.04, floor: 0.5, ns: 0.6, k: 'mulet2G' });   // gunmetal
-  const teal = mats.emissive(0x4fe0d2, 3.0), tealDim = mats.emissive(0x4fe0d2, 1.6);   // anneaux de propulseur (veille)
   // nez de cabine en céramique lisse (M-4) ; verre Fresnel sans métal (M-2) ; tuyères éteintes au sol (M-9)
   const noseM = mats.paint(0xc9c6be, { kind: 'smooth', uv: 1, grime: 0.6, scratch: 0.5, rust: 0.0, floor: 0.5, ns: 0.8 });
   const glass = shipGlass(mats, false);
@@ -1012,31 +997,28 @@ function buildMulet(ctx) {
   S.add(spineBot.cap0, K.service);
   S.add(spineBot.cap1, K.service);
   const sp = spineTop; // surface de référence (patchs)
-  // nervures structurelles (cadres) et liston de flanc
-  // plaques de blindage étagées (remplacent les nervures régulières) : orange en haut de flanc à l'arrière,
-  // gunmetal à l'avant (sous l'immatriculation), joint d'ombre noir, liseré orange, second gradin
+  // panneaux affleurants (finition « carrosserie », vague 3) : peu de panneaux, grands, alignés sur la poutre ;
+  // céramique en haut de flanc à l'arrière, gunmetal à l'avant (sous l'immatriculation) ; relief 1,2 cm, joint
+  // sombre de 1 cm, liseré orange peint à fleur ; plus de vis apparentes ni de second gradin
   for (const s of [1, -1]) {
     const side = s > 0 ? 0 : RX;
     const plate = (z0, z1, shift, height, m, o = {}) => {
-      const d = o.depth ?? 0.12;
-      S.add(sp.patch({ z0: z0 - 0.05, z1: z1 + 0.05, angle: side, shift: s * shift, height: height + 0.1, off: 0.004, segZ: 1, segS: 3 }), K.black);
-      S.add(sp.raised({ z0, z1, angle: side, shift: s * shift, height, depth: d, segZ: 2, segS: 3 }), m);
-      // quatre vis apparentes (charte : plaques vissées, pas de rivets en ligne)
-      for (const zz of [z0 + 0.22, z1 - 0.22]) for (const k of [-1, 1]) { const q = hullPose(sp, zz, side, s * (shift + k * (height / 2 - 0.2)), d); S.add(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 6), K.mech, q.pos, q.rot, { cast: false }); }
-      if (o.lis) S.add(sp.raised({ z0: z0 + 0.5, z1: z1 - 0.5, angle: side, shift: s * (shift + o.lis * (height / 2 - 0.06)), height: 0.05, base: d, depth: 0.015, segZ: 2, segS: 1 }), K.accent);
+      const d = 0.012, j = 0.01;
+      S.add(sp.patch({ z0: z0 - j, z1: z1 + j, angle: side, shift: s * shift, height: height + 2 * j, off: 0.003, segZ: 1, segS: 3 }), K.black, [0, 0, 0], null, { cast: false });
+      S.add(sp.raised({ z0, z1, angle: side, shift: s * shift, height, depth: d, segZ: 2, segS: 3 }), m, [0, 0, 0], null, { cast: false });
+      if (o.lis) S.add(sp.raised({ z0: z0 + 0.3, z1: z1 - 0.3, angle: side, shift: s * (shift + o.lis * (height / 2 - 0.08)), height: 0.05, base: d, depth: 0.002, segZ: 2, segS: 1 }), K.accent, [0, 0, 0], null, { cast: false });
     };
-    plate(3.0, 8.4, 1.75, 2.0, plateO, { lis: -1 });
-    plate(8.9, 14.4, 1.75, 2.0, plateO, { lis: -1 });
+    plate(3.0, 8.69, 1.75, 2.0, plateO, { lis: -1 });
+    plate(8.71, 14.4, 1.75, 2.0, plateO, { lis: -1 });
     plate(-8.6, 2.4, 2.75, 0.8, plateG);
-    plate(-8.6, -2.0, -1.05, 1.0, plateG, { depth: 0.1 });
-    plate(-1.4, 2.4, -1.05, 1.0, plateG, { depth: 0.1 });
-    plate(11.4, 14.2, -1.05, 1.0, plateG, { depth: 0.1 });
+    plate(-8.6, 2.4, -1.05, 1.0, plateG);
+    plate(11.4, 14.2, -1.05, 1.0, plateG);
   }
   for (const z of [-9.2, 15.15]) S.add(sp.band({ z, width: 0.5, depth: 0.09, a0: -0.75, a1: RX + 0.75 }), K.service);
-  for (const a of [-WAIST + 0.02, RX + WAIST - 0.02]) S.add(sp.strip({ z0: -8.6, z1: 14.9, angle: a, width: 0.22, depth: 0.08 }), K.service);
+  for (const a of [-WAIST + 0.02, RX + WAIST - 0.02]) S.add(sp.strip({ z0: -8.6, z1: 14.9, angle: a, width: 0.16, depth: 0.03 }), K.service);
   // trappes et panneaux composites rapportés
   // gaines de train sous le ventre
-  for (const s of [-1, 1]) S.add(spineBot.raised({ z0: 8.7, z1: 11.3, angle: -RX / 2, height: 1.2, shift: s * 3.8, depth: 0.05, segZ: 2, segS: 2 }), K.service);
+  for (const s of [-1, 1]) S.add(spineBot.raised({ z0: 8.7, z1: 11.3, angle: -RX / 2, height: 1.2, shift: s * 3.8, depth: 0.012, segZ: 2, segS: 2 }), K.service);
 
   // ---------------------------------------------------------------- cabine (nez émoussé, verrière cerclée)
   const cabSt = [
@@ -1166,24 +1148,20 @@ function buildMulet(ctx) {
     S.add(new THREE.SphereGeometry(0.2, 14, 8), K.hullDark, [nx, ny, 1.62]);
     { const q = hullPose(cowl, 2.75, s > 0 ? 0.15 : RX - 0.15, 0, 0.0); S.parts(ventPanel(0.55, 0.35, 0.05), M, q.pos, q.rot); }
     // cerclages, panneau composite inférieur, trappes de maintenance
-    S.add(nac.patch({ z0: 3.85, z1: 10.45, angle: RX / 2, height: 1.9, off: 0.004, segZ: 1, segS: 4 }), K.black);
-    S.add(nac.raised({ z0: 4.0, z1: 10.3, angle: RX / 2, height: 1.7, depth: 0.12, segZ: 3, segS: 4 }), plateO);
-    S.add(nac.raised({ z0: 4.2, z1: 10.1, angle: s > 0 ? 0.62 : RX - 0.62, height: 0.05, depth: 0.12, segZ: 2, segS: 1 }), K.accent);
+    S.add(nac.patch({ z0: 3.99, z1: 10.31, angle: RX / 2, height: 1.72, off: 0.003, segZ: 1, segS: 4 }), K.black, [0, 0, 0], null, { cast: false });
+    S.add(nac.raised({ z0: 4.0, z1: 10.3, angle: RX / 2, height: 1.7, depth: 0.012, segZ: 3, segS: 4 }), plateO, [0, 0, 0], null, { cast: false });
+    S.add(nac.raised({ z0: 4.2, z1: 10.1, angle: s > 0 ? 0.62 : RX - 0.62, height: 0.05, depth: 0.014, segZ: 2, segS: 1 }), K.accent, [0, 0, 0], null, { cast: false });
     S.add(nac.patch({ z0: 3.7, z1: 10.9, a0: RX + 0.5, a1: 2 * RX - 0.5, off: 0.006, segZ: 12, segS: 8, metric: true }), K.hullDark);
-    S.add(nac.raised({ z0: 5.0, z1: 6.6, angle: s > 0 ? 0.2 : RX - 0.2, height: 0.9, depth: 0.03, segZ: 2, segS: 3 }), K.hullDark);
+    S.add(nac.raised({ z0: 5.0, z1: 6.6, angle: s > 0 ? 0.2 : RX - 0.2, height: 0.9, depth: 0.012, segZ: 2, segS: 3 }), K.hullDark);
     S.parts(ventPanel(0.9, 1.4, 0.07), M, [nx, ny + 1.42, 8.8]);
     // pylône (biseauté, carénage incliné) + radiateur
     const px = s * 6.05;
     S.add(bevelBox(2.4, 1.0, 7.2, 0.18), K.hull, [px, 5.7, 7.2]);
     S.add(bevelBox(2.2, 0.5, 7.0, 0.12), K.hullDark, [px, 5.0, 7.2]);
     S.parts(radiator({ len: 5.2, h: 0.42, n: 8, w: 1.2 }), M, [s * 5.6, 6.2, 7.4]);
-    // tuyère principale
-    // propulseur noyé : jupe gunmetal prolongeant la nacelle, tuyère courte en retrait, deux anneaux turquoise
-    S.add(new THREE.CylinderGeometry(1.02, 0.98, 0.9, 32, 1, true).rotateX(Math.PI / 2), K.hullDark, [nx, ny, 12.95]);
-    S.add(new THREE.TorusGeometry(1.0, 0.07, 5, 32), K.frame, [nx, ny, 13.4]);
-    S.parts(bellNozzle({ rt: 0.45, re: 0.82, len: 0.75, wall: 0.05, seg: 28, rings: 4, mount: 0, bands: 0, gimbal: false }).filter((p) => p.role !== 'glow'), M, [nx, ny, 12.55]);
-    S.add(new THREE.TorusGeometry(0.9, 0.04, 5, 32), teal, [nx, ny, 13.36], null, { cast: false });
-    S.add(new THREE.TorusGeometry(0.5, 0.035, 4, 28), tealDim, [nx, ny, 12.9], null, { cast: false });
+    // tuyère principale : cloche d'origine (version publiée avant la refonte), bouclier thermique en métal nu
+    S.parts(bellNozzle({ rt: 0.46, re: 1.08, len: 2.5, wall: 0.055, seg: 40, mount: 0.75, bands: 2 }), M, [nx, ny, 13.15]);
+    S.add(nac.band({ z: 12.3, width: 0.3, depth: 0.012 }), K.bare);
     // livrée nacelle
     decal(nac.patch({ z0: 7.6, z1: 11.1, angle: s > 0 ? 0.35 : RX - 0.35, height: 0.55, uv: rBlast.uv, readable: true, segZ: 6, segS: 2 }));
     // feux de position (bâbord rouge, tribord vert) en bout de nacelle
