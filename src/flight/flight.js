@@ -29,9 +29,9 @@ export class Flight {
     this.camQ = new THREE.Quaternion();
     // sondes de collision (repère du vaisseau, aire 02 au repos) : nez, queue, ailes, ventre, dos, moteurs
     const eng = ship.thrusters ? ship.thrusters.main : [[-3, 6.6, 16.6], [3, 6.6, 16.6]];
-    // nacelles d'épaule (x ±4,85 ; y 7,05 ; z 5 à 15,5), flancs (x ±4,6), saumons, train avant (x ±2,4)
-    const side = [];
-    for (const s of [-1, 1]) side.push([s * 4.85, 7.05, 8, 1.2], [s * 4.85, 7.05, 12.5, 1.2], [s * 4.2, 5.0, -12, 0.9], [s * 4.2, 5.0, 4, 0.9], [s * 7, 3.75, 2, 0.6]);
+    // nacelles moteur (calées sur les tuyères : x ±6,95 ; y 7,0 ; z 3,4 à 15,6), flancs (x ±4,6), saumons, train avant
+    const side = [], ex = Math.abs(eng[0][0]), ey = eng[0][1];
+    for (const s of [-1, 1]) side.push([s * ex, ey, 6, 1.2], [s * ex, ey, 10.5, 1.2], [s * ex, ey, 14.5, 1.1], [s * 4.2, 5.0, -12, 0.9], [s * 4.2, 5.0, 4, 0.9], [s * 7, 3.75, 2, 0.6]);
     this.probes = [[0, 5.6, -19, 0.8], [0, 5.0, 15.5, 1.6], [-11, 3.75, 4, 0.8], [11, 3.75, 4, 0.8], [0, 1.5, -4, 1.4], [0, 1.5, 8, 1.4],
       [0, 9.3, 2, 0.9], [eng[0][0], eng[0][1], eng[0][2] - 0.4, 1.3], [eng[1][0], eng[1][1], eng[1][2] - 0.4, 1.3], [-2.4, 0.3, -11, 0.5], [2.4, 0.3, -11, 0.5], [-3.2, 0.3, 9.5, 0.5], [3.2, 0.3, 9.5, 0.5], ...side]
       .map(([x, y, z, r]) => ({ p: new THREE.Vector3(x, y, z), r }));
