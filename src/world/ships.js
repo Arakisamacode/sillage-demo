@@ -6,7 +6,7 @@ import { platedHull } from './hullkit.js';
 import {
   skinHull, nozzle as bellNozzle, nozzleMaterials, kitMaterials, LiveryAtlas, planeDecal, addParts, bevelBox, rodBetween,
   rcsBlock, antenna, radiator, lightPod, ventPanel, dockingClamp, landingStrut, projUV, wingPanel, noShadow, capAlbedo,
-  FLEET, fleetMaterials, hullArmorPlate, hullInlay, hullTrim, recessedThruster,
+  FLEET, fleetMaterials, hullArmorPlate, hullInlay, hullTrim,
 } from './hullkit2.js';
 import { PADS } from './layout.js';
 import { paintedText, decalMaterial, FONT } from './signage.js';
