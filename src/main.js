@@ -89,6 +89,7 @@ async function boot() {
 
   const mats = new Materials(renderer, quality, manager);
   mats.preload();
+  Builder.gl = renderer.three.getContext();   // mémoire : sommets des lots tenus par la carte graphique (voir builder.js)
   const builder = new Builder(scene);
   builder.cellSize = quality.name === 'low' ? 80 : 40;
   const ctx = { scene, camera, renderer, quality, mats, builder, manager, updaters: [], screens: [], time: new StationClock(8.6) };

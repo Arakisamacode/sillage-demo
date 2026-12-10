@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { Builder } from './builder.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   skinHull, nozzle, nozzleMaterials, kitMaterials, LiveryAtlas, addParts, bevelBox, rodBetween, rcsBlock, antenna, radiator, lightPod, ventPanel, dockingClamp,
   planeDecal, bakeOcclusion,
@@ -832,8 +831,36 @@ function atalanteExterior(ctx, E) {
   const strobe = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
   // ------------------------------------------------ collecte par matériau (fusion finale : un lot par matériau)
-  const bag = new Map();
-  let tris = 0;
+  // occlusion ambiante précalculée (A-1) : boîtes d'occultation des volumes principaux, dégradé de hauteur et
+  // variation de ton lente (taches de 20-40 m) dans les couleurs de sommet des matériaux de la frégate
+  const occ = [
+    { id: 'castle', min: [CX - 15.9, 8.8, -45.2], max: [CX + 15.9, 14.6, 5.5], r: 6, k: 0.8 },
+    { id: 'mast', min: [CX - 5.2, 14.6, -39.4], max: [CX + 5.2, 17.4, -21.2], r: 3.5, k: 0.6 },
+    { id: 'keel', min: [CX - 8.6, -4.5, -53], max: [CX + 8.6, -2.2, -12], r: 3, k: 0.6 },
+    { id: 'keel', min: [CX - 8.6, -4.5, 22], max: [CX + 8.6, -2.2, 52], r: 3, k: 0.6 },
+    ...[-1, 1].map((s) => ({ id: 'pod', min: [CX + s * 21.4 - 3.5, -6.0, -57.5], max: [CX + s * 21.4 + 3.5, 3.4, -22], r: 3, k: 0.6 })),
+    ...[-1, 1].map((s) => ({ id: 'tank', min: [CX + s * 20.8 - 3.4, -5.0, 36.6], max: [CX + s * 20.8 + 3.4, 1.2, 64.4], r: 2.5, k: 0.55 })),
+    ...[-1, 1].map((s) => ({ id: 'ears', min: [s > 0 ? CX + 12 : CX - 15.2, 8.9, -47.2], max: [s > 0 ? CX + 15.2 : CX - 12, 15.35, -42.3], r: 2, k: 0.45 })),
+    { id: 'crown', min: [CX - 18.5, 7.4, 63], max: [CX + 18.5, 13.6, 67.3], r: 2.5, k: 0.5 },
+    { id: 'crown', min: [CX - 22.5, -7.0, 63], max: [CX + 22.5, -0.2, 67.3], r: 2.5, k: 0.5 },
+    ...[-1, 1].map((s) => ({ id: 'crown', min: [s > 0 ? CX + 10.2 : CX - 22.5, -0.2, 63], max: [s > 0 ? CX + 22.5 : CX - 10.2, 7.4, 67.3], r: 2.5, k: 0.5 })),
+    { id: 'rack', min: [CX - 5, 14.6, -19.6], max: [CX + 5, 17.7, -3.2], r: 2.5, k: 0.55 },
+    { id: 'spine', min: [CX - 4.2, 9.8, 19], max: [CX + 4.2, 11.8, 57.5], r: 3, k: 0.6 },
+    { id: 'spine', min: [CX - 8.7, 9.8, 21.7], max: [CX - 4.5, 11.6, 53.3], r: 2, k: 0.5 },
+    { id: 'spine', min: [CX + 4.5, 9.8, 21.7], max: [CX + 8.7, 11.6, 53.3], r: 2, k: 0.5 },
+    { id: 'fin', min: [CX - 18.5, 9.75, 28.5], max: [CX - 15.2, 17.1, 47.5], r: 3, k: 0.5 },
+    { id: 'fin', min: [CX + 15.2, 9.75, 28.5], max: [CX + 18.5, 17.1, 47.5], r: 3, k: 0.5 },
+    { id: 'stern', min: [CX - 11, -1.2, 67.5], max: [CX + 11, 8.3, 70], r: 3, k: 0.6 },
+    { id: 'dock', min: [63, -1.8, -14], max: [65.8, 5.6, -4], r: 2.5, k: 0.6 },
+    ...[-22, 2, 50].map((z) => ({ id: 'dock', min: [36, 6.3, z - 1.6], max: [64.9, 9.4, z + 1.6], r: 2, k: 0.5 })),
+  ];
+  const tone = (x, y, z) => 1 + 0.035 * Math.sin(z * 0.11 + Math.sin(x * 0.07) * 2.1) + 0.025 * Math.sin(z * 0.043 - y * 0.2 + 1.3);
+  const AO = { y0: -4.5, y1: 12, floor: 0.7, strength: 0.7, min: 0.4, tone };
+  // mémoire : chaque pièce reçoit son occlusion dès sa pose (même calcul que sur la liste complète) et part aussitôt
+  // dans E, un lot par matériau dans l'ordre de pose (cellule imposée) : mêmes sommets que l'ancienne fusion par
+  // matériau, sans garder toutes les pièces en mémoire jusqu'à la fin
+  const IDENT = new THREE.Matrix4(), LOT = { cast: false, receive: true, owned: true, cell: 'ata' };
+  let tris = 0, aoMs = 0;
   let aoId = 'hull';   // composant courant : pas d'auto-occlusion par sa propre boîte (bakeOcclusion)
   const put = (g, m, mtx) => {
     let q = g.index ? g.toNonIndexed() : g.clone();
@@ -844,7 +871,8 @@ function atalanteExterior(ctx, E) {
     q.morphAttributes = {};
     q.userData.aoId = aoId;
     tris += q.attributes.position.count / 3;
-    (bag.get(m) || bag.set(m, []).get(m)).push(q);
+    if (m.vertexColors) { const t0 = performance.now(); bakeOcclusion(q, occ, AO); aoMs += performance.now() - t0; }
+    E.add(q, m, IDENT, LOT);
   };
   const add = (g, m, p = null, r = null) => put(g, m, p || r ? Builder.matrix(p || [0, 0, 0], r) : null);
   const parts = (list, p, r = null, set = M) => addParts((g, m) => add(g, m, p, r), list, set);
@@ -1512,44 +1540,15 @@ function atalanteExterior(ctx, E) {
     decal(refM.patch({ z0: zt - 4, z1: zt + 4, a0: aM(-1, 7.45), a1: aM(-1, 6.95), uv: rDock.uv, readable: true, segZ: 4, segS: 1, off: 0.02 }));
   }
 
-  // ------------------------------------------------ fusion finale
-  // occlusion ambiante précalculée (A-1) : boîtes d'occultation des volumes principaux, dégradé de hauteur et
-  // variation de ton lente (taches de 20-40 m) dans les couleurs de sommet des matériaux de la frégate
-  const occ = [
-    { id: 'castle', min: [CX - 15.9, 8.8, -45.2], max: [CX + 15.9, 14.6, 5.5], r: 6, k: 0.8 },
-    { id: 'mast', min: [CX - 5.2, 14.6, -39.4], max: [CX + 5.2, 17.4, -21.2], r: 3.5, k: 0.6 },
-    { id: 'keel', min: [CX - 8.6, -4.5, -53], max: [CX + 8.6, -2.2, -12], r: 3, k: 0.6 },
-    { id: 'keel', min: [CX - 8.6, -4.5, 22], max: [CX + 8.6, -2.2, 52], r: 3, k: 0.6 },
-    ...[-1, 1].map((s) => ({ id: 'pod', min: [CX + s * 21.4 - 3.5, -6.0, -57.5], max: [CX + s * 21.4 + 3.5, 3.4, -22], r: 3, k: 0.6 })),
-    ...[-1, 1].map((s) => ({ id: 'tank', min: [CX + s * 20.8 - 3.4, -5.0, 36.6], max: [CX + s * 20.8 + 3.4, 1.2, 64.4], r: 2.5, k: 0.55 })),
-    ...[-1, 1].map((s) => ({ id: 'ears', min: [s > 0 ? CX + 12 : CX - 15.2, 8.9, -47.2], max: [s > 0 ? CX + 15.2 : CX - 12, 15.35, -42.3], r: 2, k: 0.45 })),
-    { id: 'crown', min: [CX - 18.5, 7.4, 63], max: [CX + 18.5, 13.6, 67.3], r: 2.5, k: 0.5 },
-    { id: 'crown', min: [CX - 22.5, -7.0, 63], max: [CX + 22.5, -0.2, 67.3], r: 2.5, k: 0.5 },
-    ...[-1, 1].map((s) => ({ id: 'crown', min: [s > 0 ? CX + 10.2 : CX - 22.5, -0.2, 63], max: [s > 0 ? CX + 22.5 : CX - 10.2, 7.4, 67.3], r: 2.5, k: 0.5 })),
-    { id: 'rack', min: [CX - 5, 14.6, -19.6], max: [CX + 5, 17.7, -3.2], r: 2.5, k: 0.55 },
-    { id: 'spine', min: [CX - 4.2, 9.8, 19], max: [CX + 4.2, 11.8, 57.5], r: 3, k: 0.6 },
-    { id: 'spine', min: [CX - 8.7, 9.8, 21.7], max: [CX - 4.5, 11.6, 53.3], r: 2, k: 0.5 },
-    { id: 'spine', min: [CX + 4.5, 9.8, 21.7], max: [CX + 8.7, 11.6, 53.3], r: 2, k: 0.5 },
-    { id: 'fin', min: [CX - 18.5, 9.75, 28.5], max: [CX - 15.2, 17.1, 47.5], r: 3, k: 0.5 },
-    { id: 'fin', min: [CX + 15.2, 9.75, 28.5], max: [CX + 18.5, 17.1, 47.5], r: 3, k: 0.5 },
-    { id: 'stern', min: [CX - 11, -1.2, 67.5], max: [CX + 11, 8.3, 70], r: 3, k: 0.6 },
-    { id: 'dock', min: [63, -1.8, -14], max: [65.8, 5.6, -4], r: 2.5, k: 0.6 },
-    ...[-22, 2, 50].map((z) => ({ id: 'dock', min: [36, 6.3, z - 1.6], max: [64.9, 9.4, z + 1.6], r: 2, k: 0.5 })),
-  ];
-  const tone = (x, y, z) => 1 + 0.035 * Math.sin(z * 0.11 + Math.sin(x * 0.07) * 2.1) + 0.025 * Math.sin(z * 0.043 - y * 0.2 + 1.3);
-  const t0 = performance.now();
-  for (const [m, list] of bag) if (m.vertexColors) for (const g of list) bakeOcclusion(g, occ, { y0: -4.5, y1: 12, floor: 0.7, strength: 0.7, min: 0.4, tone });
-  const aoMs = Math.round(performance.now() - t0);
-  for (const [m, list] of bag) E.add(list.length > 1 ? mergeGeometries(list, false) : list[0], m, new THREE.Matrix4(), { cast: false, receive: true });
   // feux à éclats (stroboscopes blancs)
   ctx.updaters.push(strobeUpdater(strobe));
-  return { engines: NZ, tris: Math.round(tris), aoMs };
+  return { engines: NZ, tris: Math.round(tris), aoMs: Math.round(aoMs) };
 }
 
 /**
  * Clignotement des stroboscopes. Fabriqué hors d'atalanteExterior exprès : une fermeture créée dans cette fonction
  * partagerait son contexte V8 et garderait en vie, pour toute la partie, les coques (caches de contours de skinHull,
- * ~35 Mo de petits tableaux), la liste `bag` des géométries d'avant fusion, etc.
+ * ~35 Mo de petits tableaux), les pièces d'avant fusion, etc.
  */
 // ------------------------------------------------------------------ coursive du pont C, nouveau langage (prototype)
 /** marquage de zone sur le registre sombre (texte peint à la couleur d'accent) */

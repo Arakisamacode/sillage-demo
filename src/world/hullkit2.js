@@ -255,11 +255,20 @@ export function skinHull(stations, opts = {}) {
     r.n = Math.max(r.n, 1.2);
     return r;
   };
-  const cache = new Map();
+  // contours déjà calculés, par z (comme avant) puis par jeu de paramètres : un tronçon prismatique a le même
+  // contour à tout z, et les pièces conformes en demandent des milliers ; partager ces contours identiques évite
+  // des centaines de Mo d'allocations éphémères pendant la construction de la frégate et des vaisseaux
+  const cache = new Map(), byShape = new Map();
   const infoAt = (z) => {
     const key = z.toFixed(4);
     let inf = cache.get(key);
-    if (!inf) { inf = contourInfo(at(z), bias); if (cache.size > 4000) cache.clear(); cache.set(key, inf); }
+    if (!inf) {
+      const p = at(z), shape = p.poly + KEYS.map((k) => p[k]).join(',');
+      inf = byShape.get(shape);
+      if (!inf) { inf = contourInfo(p, bias); if (byShape.size > 256) byShape.clear(); byShape.set(shape, inf); }
+      if (cache.size > 4000) cache.clear();
+      cache.set(key, inf);
+    }
     return inf;
   };
   // anneaux
