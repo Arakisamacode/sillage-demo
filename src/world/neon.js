@@ -33,7 +33,7 @@ function drawArt(g, art, w, h, t, c) {
 class HoloAd {
   constructor(ad, w = 384, h = 192) {
     this.ad = ad; this.c = document.createElement('canvas'); this.c.width = w; this.c.height = h;
-    this.g = this.c.getContext('2d'); this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.g = this.c.getContext('2d'); this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.userData.live = true;
     this.material = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, side: THREE.FrontSide, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(1.5, 1.5, 1.5) });
     this.acc = Math.random(); this.glitch = 0;
     this.draw(0);

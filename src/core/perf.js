@@ -205,6 +205,41 @@ export function shrinkTextures(scene, { max = 512, maxModel = 256, modelTextures
 }
 
 /**
+ * Mémoire (téléphones surtout) : les dessins 2D (enseignes, marquages, panneaux, atlas de livrées) ne servent plus
+ * une fois envoyés à la carte graphique. Leur canevas est réduit à 1 × 1 pixel, ce qui libère sa mémoire (sur iPhone,
+ * chaque canevas occupe aussi de la mémoire graphique). Les canevas redessinés en jeu (écrans, néons publicitaires)
+ * portent `texture.userData.live` et sont gardés. À appeler après le préchauffage, quand tout a été envoyé.
+ */
+export function releaseCanvases(scene, renderer) {
+  const bySource = new Map();
+  const add = (t) => {
+    if (!t?.isTexture || t.isRenderTargetTexture) return;
+    const c = t.source?.data;
+    if (!(c instanceof HTMLCanvasElement) || c.width * c.height <= 1) return;
+    let e = bySource.get(t.source);
+    if (!e) bySource.set(t.source, e = { canvas: c, texs: new Set(), live: false });
+    e.texs.add(t);
+    if (t.userData?.live) e.live = true;
+  };
+  scene.traverse((o) => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      for (const k in m) add(m[k]);
+      if (m.uniforms) for (const u of Object.values(m.uniforms)) add(u?.value);
+    }
+  });
+  let freed = 0;
+  for (const e of bySource.values()) {
+    if (e.live) continue;
+    // toutes les textures de ce canevas doivent déjà être sur la carte graphique
+    if (renderer && [...e.texs].some((t) => !renderer.properties.get(t).__webglTexture)) continue;
+    freed += e.canvas.width * e.canvas.height * 4;
+    e.canvas.width = e.canvas.height = 1;
+  }
+  return Math.round(freed / 1e6);
+}
+
+/**
  * Ombres à la demande (qualités moyenne, haute, ultra). Chaque carte d'ombre n'est recalculée que lorsqu'elle peut
  * changer à l'écran :
  * - soleil (4096, décor statique, direction fixe) : toutes les 2 images quand la caméra est dans le hangar (personnages,

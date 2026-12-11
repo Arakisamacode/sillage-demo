@@ -40,7 +40,7 @@ import { Scanner, nameFor } from './ui/scanner.js';
 import { peopleTree } from './game/chatter.js';
 import { buildBriefRoom, buildMerle } from './world/briefroom.js';
 import { buildNeon } from './world/neon.js';
-import { LightPool, LevelCull, ZoneCull, ShadowScheduler, warmShaders, shrinkTextures } from './core/perf.js';
+import { LightPool, LevelCull, ZoneCull, ShadowScheduler, warmShaders, shrinkTextures, releaseCanvases } from './core/perf.js';
 import { Wingmen, PILOTS } from './game/wingmen.js';
 import { Briefing } from './ui/briefing.js';
 import { buildLuxury, populateLuxury } from './world/luxury.js';
@@ -73,7 +73,7 @@ const BOOT_KEY = 'sillage.boot';
 const bootPrev = (() => { try { return JSON.parse(localStorage.getItem(BOOT_KEY) || 'null'); } catch { return null; } })();
 const bootLog = { stage: 'Initialisation', p: 0, done: false, fails: 0, err: null };
 // lancement précédent interrompu pendant le chargement (pas en jeu : une app fermée ne se signale pas)
-const bootCrashed = !!(bootPrev && !bootPrev.done && !bootPrev.playing);
+const bootCrashed = !!(bootPrev && !bootPrev.done && (!bootPrev.playing || (bootPrev.played || 0) < 20));
 bootLog.fails = bootCrashed ? (bootPrev.fails || 0) + 1 : 0;
 function bootSave(extra) {
   Object.assign(bootLog, extra);
@@ -991,7 +991,6 @@ async function boot() {
   }
 
   $('start').classList.remove('hidden');
-  bootSave({ p: 1, stage: 'Écran de démarrage', done: true, fails: 0 });
 
   // ------------------------------------------------------------------ HUD du fret : contrats en cours et repère de navigation
   const navEl = $('nav'), navTxt = navEl.querySelector('span'), jobsEl = $('jobs'), toastEl = $('toast');
@@ -1380,12 +1379,18 @@ async function boot() {
     const faceTextures = new Set();
     const rbScenes = [...Object.values(lib.templates).filter((t) => t.rb).map((t) => t.scene), ...Object.values(lib.animals || {})];
     for (const sc of rbScenes) sc.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) for (const v of Object.values(m)) if (v?.isTexture) (m.name === 'rb_head' && v === m.map ? faceTextures : modelTextures).add(v.source); });
-    shrinkTextures(scene, { max: touch ? 512 : 1024, maxModel: touch ? 256 : 512, modelTextures, faceTextures, maxFace: touch ? 512 : 1024 });
+    const sf = quality.safe ? 2 : 1;   // mode allégé : textures deux fois plus petites
+    shrinkTextures(scene, { max: (touch ? 512 : 1024) / sf, maxModel: (touch ? 256 : 512) / sf, modelTextures, faceTextures, maxFace: (touch ? 512 : 1024) / sf });
   }
   if (params.get('warm') !== '0') await warmShaders(renderer.three, scene, camera, () => renderer.render(1 / 30));
   renderer.cull = () => zoneCull.apply(camera.position);   // après le préchauffage (tout doit être compilé)
   ctx.shadows?.invalidate();   // le préchauffage a rendu les objets cachés dans les cartes d'ombre
+  // mémoire : dessins 2D déjà envoyés à la carte graphique (enseignes, marquages, panneaux) libérés
+  if (params.get('keepcanvas') !== '1') releaseCanvases(scene, renderer.three);
   $('loading').classList.add('hidden');
+  progress(1, 'Premières images');
+  // lancement réussi seulement après 8 s d'affichage (un plantage au premier rendu doit déclencher le mode allégé)
+  setTimeout(() => { bootSave(bootLog.playing ? { fails: 0 } : { stage: 'Écran de démarrage', done: true, fails: 0 }); }, 8000);
   frame();
   window.__app = ctx;
   window.__THREE = THREE;

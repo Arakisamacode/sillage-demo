@@ -7,7 +7,7 @@ export const PRESETS = {
   },
   // réglages de secours après un lancement interrompu (pas proposé dans le menu)
   safe: {
-    pixelRatio: 1, maxPixels: 960 * 540, shadowMap: 512, dust: 100, npcs: 8, envRes: 64, texScale: 0.25, bloom: false, beams: false,
+    safe: true, pixelRatio: 1, maxPixels: 960 * 540, shadows: false, shadowMap: 512, dust: 100, npcs: 8, envRes: 64, texScale: 0.25, bloom: false, beams: false,
   },
   medium: {
     name: 'medium', pixelRatio: 1.25, maxPixels: 1600 * 900, shadows: true, shadowMap: 2048, spotShadows: 1,

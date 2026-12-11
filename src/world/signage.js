@@ -167,6 +167,7 @@ export class Screen {
     this.period = opts.period ?? 0.5;
     this.acc = Math.random() * this.period;
     this.tex = texFrom(this.c);
+    this.tex.userData.live = true;   // redessiné en jeu (voir releaseCanvases)
     this.material = new THREE.MeshBasicMaterial({ map: this.tex, color: new THREE.Color(opts.intensity ?? 1.6, opts.intensity ?? 1.6, opts.intensity ?? 1.6) });
     this.draw(this.ctx, w, h, 0);
     this.tex.needsUpdate = true;
