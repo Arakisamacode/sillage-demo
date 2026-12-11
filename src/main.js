@@ -66,14 +66,44 @@ const loadbar = $('loadbar'), loadtext = $('loadtext');
 const touch = isTouchDevice();
 if (touch) document.body.classList.add('is-touch');
 
+// ------------------------------------------------------------------ journal de lancement
+// Chaque étape du chargement est notée dans le stockage local avant d'être lancée. Si la page est tuée
+// (manque de mémoire sur téléphone), l'ouverture suivante affiche l'étape atteinte et passe en mode allégé.
+const BOOT_KEY = 'sillage.boot';
+const bootPrev = (() => { try { return JSON.parse(localStorage.getItem(BOOT_KEY) || 'null'); } catch { return null; } })();
+const bootLog = { stage: 'Initialisation', p: 0, done: false, fails: 0, err: null };
+// lancement précédent interrompu pendant le chargement (pas en jeu : une app fermée ne se signale pas)
+const bootCrashed = !!(bootPrev && !bootPrev.done && !bootPrev.playing);
+bootLog.fails = bootCrashed ? (bootPrev.fails || 0) + 1 : 0;
+function bootSave(extra) {
+  Object.assign(bootLog, extra);
+  try { localStorage.setItem(BOOT_KEY, JSON.stringify(bootLog)); } catch { /* stockage indisponible */ }
+}
+bootSave();
+if (bootPrev && !bootPrev.done) {
+  const note = document.createElement('div');
+  note.id = 'bootnote';
+  note.textContent = (bootPrev.playing
+    ? `Session précédente interrompue en jeu après ${bootPrev.played || 0} s`
+    : `Lancement précédent interrompu à « ${bootPrev.stage} » (${Math.round((bootPrev.p || 0) * 100)} %)`)
+    + (bootPrev.err ? ` · erreur : ${bootPrev.err}` : '')
+    + (bootCrashed && !params.get('quality') ? ' · mode allégé activé' : '');
+  document.getElementById('loading')?.appendChild(note);
+}
+addEventListener('error', (e) => bootSave({ err: String(e.message || e.error || 'erreur').slice(0, 140) }));
+addEventListener('unhandledrejection', (e) => bootSave({ err: String(e.reason?.message || e.reason || 'promesse rejetée').slice(0, 140) }));
+
 function progress(p, label) {
   loadbar.style.width = `${Math.round(p * 100)}%`;
   if (label) loadtext.textContent = label;
+  if (!bootLog.done && !bootLog.playing) bootSave({ p, stage: label || bootLog.stage });
 }
 
 async function boot() {
   const qName = detectQuality();
   const quality = { ...PRESETS[qName] };
+  // mode allégé après un lancement interrompu (même apparence générale, moins de mémoire)
+  if (bootCrashed && !params.get('quality')) Object.assign(quality, PRESETS.safe, { name: 'low' });
   $('quality').value = qName;
 
   const renderer = new Renderer($('view'), quality);
@@ -870,6 +900,12 @@ async function boot() {
   let running = false;
   const start = () => {
     $('start').classList.add('hidden');
+    if (!bootLog.playing) {
+      const t0 = Date.now();
+      bootSave({ done: false, playing: true, played: 0 });
+      setInterval(() => bootSave({ played: Math.round((Date.now() - t0) / 1000) }), 10000);
+      addEventListener('pagehide', () => bootSave({ done: true }));
+    }
     $('hud').classList.remove('hidden');
     if (touch) $('touch').classList.remove('hidden');
     input.enabled = true;
@@ -955,6 +991,7 @@ async function boot() {
   }
 
   $('start').classList.remove('hidden');
+  bootSave({ p: 1, stage: 'Écran de démarrage', done: true, fails: 0 });
 
   // ------------------------------------------------------------------ HUD du fret : contrats en cours et repère de navigation
   const navEl = $('nav'), navTxt = navEl.querySelector('span'), jobsEl = $('jobs'), toastEl = $('toast');
@@ -1356,4 +1393,4 @@ async function boot() {
 
 function tick() { return new Promise((r) => setTimeout(r, 0)); }
 
-boot().catch((e) => { console.error(e); loadtext.textContent = 'Erreur : ' + e.message; window.__shotReady = true; });
+boot().catch((e) => { console.error(e); bootSave({ err: String(e.message).slice(0, 140) }); loadtext.textContent = 'Erreur : ' + e.message; window.__shotReady = true; });

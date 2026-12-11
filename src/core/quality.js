@@ -5,6 +5,10 @@ export const PRESETS = {
     ao: false, bloom: true, smaa: false, beams: true, dust: 300, npcs: 18, anisotropy: 2, envRes: 128,
     npcShadows: false, aoSamples: 8, texScale: 0.5,
   },
+  // réglages de secours après un lancement interrompu (pas proposé dans le menu)
+  safe: {
+    pixelRatio: 1, maxPixels: 960 * 540, shadowMap: 512, dust: 100, npcs: 8, envRes: 64, texScale: 0.25, bloom: false, beams: false,
+  },
   medium: {
     name: 'medium', pixelRatio: 1.25, maxPixels: 1600 * 900, shadows: true, shadowMap: 2048, spotShadows: 1,
     ao: true, aoHalf: true, bloom: true, smaa: true, beams: true, dust: 700, npcs: 28, anisotropy: 4, envRes: 256,
@@ -28,10 +32,10 @@ export function isTouchDevice() {
 
 export function detectQuality() {
   const q = new URLSearchParams(location.search).get('quality');
-  if (q && PRESETS[q]) return q;
+  if (q && PRESETS[q]?.name) return q;
   try {
     const saved = localStorage.getItem('sillage.quality');
-    if (saved && PRESETS[saved]) return saved;
+    if (saved && PRESETS[saved]?.name) return saved;
   } catch (e) { /* stockage indisponible */ }
   if (isTouchDevice()) return 'low';
   return 'high';
